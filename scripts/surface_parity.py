@@ -8,7 +8,8 @@ For each ported module it lists rust-old/src/<module>.rs's public items before
 - free `pub fn f`                    -> `fn f(`
 - `impl Value { pub fn m }`          -> `fn snake(Value)_m(`       (quark_mass_mev, nucleus_binding_energy)
   where Value is an enum or a type the port packs into a word (Nucleus)
-- `impl Struct { pub fn m }`         -> `fn m(` inside `impl Tm<Struct> {`
+- `impl Struct { pub fn m }`         -> `fn m(` inside `impl Tm<Struct> {`, and so for a Rust enum whose
+  variants carry fields (TimeContext), which the port makes a struct with a kind (ADR 0008)
 - `impl Add for Struct`              -> `fn add(` inside `impl Tm<Struct> {` (the `+` operator)
 - `pub const X` (constants.rs)       -> `const TM_X =`
 - `TanmatraError::Variant`           -> `TM_ERR_<SNAKE>` in enum TmError
@@ -37,11 +38,12 @@ MODULES = {
     "reaction": {"values": set(), "structs": {"NuclearReaction"}},
     "scattering": {"values": set(), "structs": set()},
     "optics": {"values": set(), "structs": {"SpectralLine"}},
-    "bridge": {"values": set(), "structs": set()},
+    "bridge": {"values": set(), "structs": {"SimulationClock", "TimeContext"}},
 }
 
 # The items of a partly ported module that wait on their consumers (port plan §1 and §6): module ->
-# {who they wait on: [items]}. They are counted, not checked. bridge.rs's chrono bridge is ported,
+# {who they wait on: [items]}. They are counted, not checked. bridge.rs's chrono bridge (2.0.1) and its
+# kiran/joshua and bhava bridges, SimulationClock and TimeContext (2.1.0, src/clock.cyr), are ported,
 # and its jyotish bridge `tai_to_tt` only calls timekeeping's, which the flat namespace already has.
 DEFERRED_ITEMS = {
     "bridge": {
@@ -52,12 +54,6 @@ DEFERRED_ITEMS = {
                                                              "nuclear_spin_to_hyperfine_scale"],
         "hisab-mimamsa": ["gravitational_time_dilation", "gravitational_time_offset_s"],
         "falak": ["tai_seconds_to_jd_tt", "jd_tt_to_tai_seconds", "tai_seconds_to_mjd_tt"],
-        "kiran/joshua": ["SimulationClock::new", "SimulationClock::simulation_time", "SimulationClock::multiplier",
-                         "SimulationClock::is_paused", "SimulationClock::set_multiplier", "SimulationClock::pause",
-                         "SimulationClock::resume"],
-        "bhava": ["TimeContext::real_time", "TimeContext::from_simulation_clock", "TimeContext::tai_seconds",
-                  "TimeContext::effective_elapsed_s", "TimeContext::is_paused", "TimeContext::is_real_time",
-                  "TimeContext::multiplier"],
     },
 }
 

@@ -40,6 +40,7 @@ include "src/scattering.cyr"
 include "src/timekeeping_data.cyr"
 include "src/timekeeping.cyr"
 include "src/bridge.cyr"
+include "src/clock.cyr"
 
 alloc_init();
 
@@ -1105,7 +1106,64 @@ fn _par_scattering(fp, fl): i64 {
     return 0;
 }
 
-# `bridge` rows: src/bridge.cyr, the chrono bridge.
+# The clock in inputs k .. k + 2: origin_tai_s, accumulated_s, multiplier.
+fn _par_clock(k): TmSimulationClock {
+    var c: TmSimulationClock;
+    var o: f64 = _par_in(k);
+    var a: f64 = _par_in(k + 1);
+    var m: f64 = _par_in(k + 2);
+    c.origin_tai_s = o;
+    c.accumulated_s = a;
+    c.multiplier = m;
+    return c;
+}
+
+# Appends a clock's fields to the got list.
+fn _par_got_clock(c: TmSimulationClock) {
+    _par_got_f(c.origin_tai_s);
+    _par_got_f(c.accumulated_s);
+    _par_got_f(c.multiplier);
+}
+
+# The TM_TIME_CONTEXT_* kind of input k's enum token, or -1.
+#must_use
+fn _par_ctx_kind(k): i64 {
+    var at = k * 8;
+    if (load64(_par_in_k + at) != 101) { return 0 - 1; }
+    var p = load64(_par_in_v + at);
+    var l = load64(_par_in_l + at);
+    if (_par_eq(p, l, "TimeContext.RealTime") == 1) { return TM_TIME_CONTEXT_REAL_TIME; }
+    if (_par_eq(p, l, "TimeContext.Simulated") == 1) { return TM_TIME_CONTEXT_SIMULATED; }
+    if (_par_eq(p, l, "TimeContext.Paused") == 1) { return TM_TIME_CONTEXT_PAUSED; }
+    return 0 - 1;
+}
+
+# The context in inputs k .. k + 3 (the variant, then tai_seconds, sim_elapsed_s, multiplier),
+# built with the variant's own constructor, so a field the variant lacks is never read.
+fn _par_ctx(k): TmTimeContext {
+    var kind = _par_ctx_kind(k);
+    var tai: f64 = _par_in(k + 1);
+    var sim: f64 = _par_in(k + 2);
+    var m: f64 = _par_in(k + 3);
+    if (kind == TM_TIME_CONTEXT_REAL_TIME) { return TmTimeContext_real_time(tai); }
+    if (kind == TM_TIME_CONTEXT_PAUSED) { return TmTimeContext_paused(tai, sim); }
+    return TmTimeContext_simulated(tai, sim, m);
+}
+
+# Appends a context as its golden tokens: the variant and the three fields.
+fn _par_got_ctx(t: TmTimeContext) {
+    var k = t.kind;
+    if (k == TM_TIME_CONTEXT_REAL_TIME) { _par_got_e("TimeContext.RealTime"); }
+    elif (k == TM_TIME_CONTEXT_SIMULATED) { _par_got_e("TimeContext.Simulated"); }
+    elif (k == TM_TIME_CONTEXT_PAUSED) { _par_got_e("TimeContext.Paused"); }
+    else { _par_got_e("TimeContext.?"); }
+    _par_got_f(t.tai_seconds);
+    _par_got_f(t.sim_elapsed_s);
+    _par_got_f(t.multiplier);
+}
+
+# `bridge` rows: src/bridge.cyr (the chrono bridge) and src/clock.cyr (SimulationClock and
+# TimeContext). A clock is its three fields; a context is its variant and three fields.
 fn _par_bridge(fp, fl): i64 {
     if (_par_eq(fp, fl, "utc_date_to_tai_offset") == 1) {
         _par_got_i(utc_date_to_tai_offset(_par_in(0), _par_in(1)));
@@ -1118,6 +1176,51 @@ fn _par_bridge(fp, fl): i64 {
     }
     if (_par_eq(fp, fl, "utc_to_tai_seconds") == 1) {
         _par_got_f(utc_to_tai_seconds(s, _par_in(1), _par_in(2)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "SimulationClock::new") == 1) {
+        var nc = TmSimulationClock_new(s);
+        _par_got_clock(nc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "TimeContext::real_time") == 1) {
+        var rt = TmTimeContext_real_time(s);
+        _par_got_ctx(rt);
+        return 1;
+    }
+    if (_par_ctx_kind(0) >= 0) {
+        var x = _par_ctx(0);
+        if (_par_eq(fp, fl, "TimeContext::tai_seconds") == 1) { _par_got_f(x.tai_seconds()); return 1; }
+        if (_par_eq(fp, fl, "TimeContext::effective_elapsed_s") == 1) { _par_got_f(x.effective_elapsed_s()); return 1; }
+        if (_par_eq(fp, fl, "TimeContext::multiplier") == 1) { _par_got_f(x.multiplier()); return 1; }
+        if (_par_eq(fp, fl, "TimeContext::is_paused") == 1) { _par_got_i(x.is_paused()); return 1; }
+        if (_par_eq(fp, fl, "TimeContext::is_real_time") == 1) { _par_got_i(x.is_real_time()); return 1; }
+        return 0;
+    }
+    var c = _par_clock(0);
+    var t: f64 = _par_in(3);
+    if (_par_eq(fp, fl, "SimulationClock::multiplier") == 1) { _par_got_f(c.multiplier()); return 1; }
+    if (_par_eq(fp, fl, "SimulationClock::is_paused") == 1) { _par_got_i(c.is_paused()); return 1; }
+    if (_par_eq(fp, fl, "SimulationClock::simulation_time") == 1) { _par_got_f(c.simulation_time(t)); return 1; }
+    if (_par_eq(fp, fl, "SimulationClock::pause") == 1) {
+        var pc = c.pause(t);
+        _par_got_clock(pc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "SimulationClock::resume") == 1) {
+        var rc = c.resume(t);
+        _par_got_clock(rc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "SimulationClock::set_multiplier") == 1) {
+        var r: f64 = _par_in(4);
+        var sc = c.set_multiplier(t, r);
+        _par_got_clock(sc);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "TimeContext::from_simulation_clock") == 1) {
+        var fc = TmTimeContext_from_simulation_clock(&c, t);
+        _par_got_ctx(fc);
         return 1;
     }
     return 0;

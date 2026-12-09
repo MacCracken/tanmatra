@@ -159,3 +159,24 @@ The bridge is one add on top of `leap_seconds_at`, so the time is the lookup. Bo
 the 28-entry table with an early exit (M5 ported it as written). Rust compiles that scan, and the body's two
 constant modulos, to tight code. Cyrius pays a typed-array load per field per entry and two integer divisions per
 call. That puts it with the call-bound benches of M3 (6–43×).
+
+## Clock bridge (2026-12-08, 2.1.0)
+
+Rust's suite has no clock bench, so the Rust column is the `Instant` method, as for the chrono bridge (median of 21
+batches of 200 calls, `black_box` on every input and result; three runs agreed to 0.3%). Toolchains: rustc 1.100.0
+(release); Cyrius 6.7.18.
+
+| Bench | Body | Rust | Cyrius | Cyrius / Rust |
+|---|---|---|---|---|
+| `bridge/simulation_clock_1000` | a clock re-rated 1000 times, at TAI k to the rate (k mod 4) × 0.5, read 0.5 s after each | 3.42 µs (Instant) | 22.3 µs | 6.5× |
+| `bridge/time_context_from_clock_1000` | 1000 contexts of a 10× clock at TAI k, each read for its elapsed time, rate and paused flag | 2.23 µs (Instant) | 38.3 µs | 17× |
+
+Both bodies are a few flops per step, so the time is calls. Rust inlines each step, the 32-byte context included,
+into straight-line code. Cyrius makes about four calls per clock step and eight per context. Each call copies a
+24- or 32-byte struct by value, and `from_simulation_clock` alone makes four calls (`is_paused`, `simulation_time`,
+`multiplier` and a variant constructor). That puts both with the call-bound benches of M1 and M3
+(6–43×). A bhava tick reads one context, about 38 ns.
+
+The same run re-measured the existing benches. `decay/*` doesn't call `activity_bq`, so the private
+`_tm_decay_constant` doesn't reach a timed body; those benches are unchanged within noise (`decay_chain_10` 5.21 µs,
+`bateman_chain_3` 5.43 µs).

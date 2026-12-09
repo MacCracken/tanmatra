@@ -11,6 +11,11 @@
    date, and has the IERS shape: 0 before 1972, 10 from 1972-01, every later step +1 s, 37 from
    2017-01. tai_to_utc_seconds and utc_to_tai_seconds recomputed in Python (s ∓ ΔAT) are
    bit-identical.
+7. bridge.tsv, SimulationClock and TimeContext (2.1.0): every row recomputed in Python from the
+   Rust 1.2.1 definitions, read as text: simulation_time = acc + m × (t − origin) with Rust's
+   operation order, set_multiplier / pause / resume, from_simulation_clock, and the accessors by
+   variant. All bit-identical (any NaN matches any NaN), with a field its variant lacks +0.0.
+   Every function and both kinds of row are present.
 """
 import math, re, struct, sys
 from pathlib import Path
@@ -209,5 +214,74 @@ for fn, cls, ins, outs in rows("bridge"):
     check(same(got, outs[0][2]), f"{fn}({x!r}, {ins[1][1]}, {ins[2][1]})")
     n += 1
 print("bridge rows checked:", len(off), "offsets,", n, "conversions")
+
+# 7. bridge.tsv: SimulationClock and TimeContext
+def sim_time(o, a, m, t): return a + m * (t - o)
+def is_paused(m): return m == 0.0   # IEEE: -0.0 is paused, NaN is not
+def fl(tok): return bits_to_f(f"{tok[2]:016x}")
+def same_clock(got, outs): return all(same(g, w[2]) for g, w in zip(got, outs)) and len(outs) == 3
+def same_ctx(variant, tai, sim, m, outs):
+    return (len(outs) == 4 and outs[0][0] == "e" and outs[0][1] == "TimeContext." + variant
+            and same(tai, outs[1][2]) and same(sim, outs[2][2]) and same(m, outs[3][2]))
+def ctx_of(c):
+    o, a, m = c
+    return lambda t: (("Paused", t, sim_time(o, a, m, t), 0.0) if is_paused(m)
+                      else ("Simulated", t, sim_time(o, a, m, t), m))
+seen = {}
+for fn, cls, ins, outs in rows("bridge"):
+    if not fn.startswith(("SimulationClock::", "TimeContext::")):
+        continue
+    seen[fn] = seen.get(fn, 0) + 1
+    want_cls = "B" if fn in ("SimulationClock::simulation_time", "SimulationClock::set_multiplier",
+                             "SimulationClock::pause", "SimulationClock::resume",
+                             "TimeContext::from_simulation_clock") else "A"
+    check(cls == want_cls, f"{fn}: class {cls}, expected {want_cls}")
+    if fn == "SimulationClock::new":
+        t = fl(ins[0])
+        check(same_clock((t, 0.0, 1.0), outs), f"{fn}({t!r})")
+        continue
+    if fn == "TimeContext::real_time":
+        t = fl(ins[0])
+        check(same_ctx("RealTime", t, 0.0, 0.0, outs), f"{fn}({t!r})")
+        continue
+    if fn.startswith("TimeContext::") and ins[0][0] == "e":
+        variant = ins[0][1].split(".")[1]
+        tai, sim, m = fl(ins[1]), fl(ins[2]), fl(ins[3])
+        check(variant in ("RealTime", "Simulated", "Paused"), f"{fn}: variant {variant}")
+        check(variant == "Simulated" or f_to_bits(m) == 0, f"{fn}: {variant}'s multiplier slot is +0.0")
+        check(variant != "RealTime" or f_to_bits(sim) == 0, f"{fn}: RealTime's sim slot is +0.0")
+        want = {"TimeContext::tai_seconds": tai,
+                "TimeContext::effective_elapsed_s": tai if variant == "RealTime" else sim,
+                "TimeContext::multiplier": {"RealTime": 1.0, "Paused": 0.0}.get(variant, m),
+                "TimeContext::is_paused": int(variant == "Paused"),
+                "TimeContext::is_real_time": int(variant == "RealTime")}[fn]
+        if fn.startswith("TimeContext::is_"):
+            check(outs[0][1] == want, f"{fn}({variant}) = {outs[0][1]}")
+        else:
+            check(same(want, outs[0][2]), f"{fn}({variant}, {tai!r}, {sim!r}, {m!r})")
+        continue
+    c = (fl(ins[0]), fl(ins[1]), fl(ins[2]))
+    if fn == "SimulationClock::multiplier":
+        check(same(c[2], outs[0][2]), f"{fn}{c}")
+    elif fn == "SimulationClock::is_paused":
+        check(outs[0][1] == int(is_paused(c[2])), f"{fn}{c}")
+    elif fn == "SimulationClock::simulation_time":
+        check(same(sim_time(*c, fl(ins[3])), outs[0][2]), f"{fn}{c} at {fl(ins[3])!r}")
+    elif fn in ("SimulationClock::pause", "SimulationClock::resume", "SimulationClock::set_multiplier"):
+        t = fl(ins[3])
+        m = {"SimulationClock::pause": 0.0, "SimulationClock::resume": 1.0}.get(fn)
+        m = fl(ins[4]) if m is None else m
+        check(same_clock((t, sim_time(*c, t), m), outs), f"{fn}{c} at {t!r}")
+    elif fn == "TimeContext::from_simulation_clock":
+        check(same_ctx(*ctx_of(c)(fl(ins[3])), outs), f"{fn}{c} at {fl(ins[3])!r}")
+    else:
+        check(False, f"unknown clock function {fn}")
+names = ["SimulationClock::" + m for m in ("new", "simulation_time", "multiplier", "is_paused", "set_multiplier",
+                                           "pause", "resume")]
+names += ["TimeContext::" + m for m in ("real_time", "from_simulation_clock", "tai_seconds", "effective_elapsed_s",
+                                        "is_paused", "is_real_time", "multiplier")]
+for name in names:
+    check(seen.get(name, 0) > 0, f"bridge.tsv has no {name} rows")
+print("clock rows checked:", sum(seen.values()), "over", len(seen), "functions")
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

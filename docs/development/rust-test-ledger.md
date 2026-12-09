@@ -5,7 +5,7 @@
 > or recorded here with its reason. The golden corpus (`tests/golden/`) checks every ported function on its
 > grid besides; this ledger is about the oracle's own assertions.
 
-**498 Rust tests:** 424 ported, 1 partly ported, 25 not applicable, 48 deferred.
+**498 Rust tests:** 432 ported, 1 partly ported, 28 not applicable, 37 deferred.
 
 | Rust file | Cyrius tests | Rust tests | Ported | Partial | N/A | Deferred |
 |---|---|---:|---:|---:|---:|---:|
@@ -19,11 +19,11 @@
 | `src/reaction.rs` | `tests/reaction.tcyr` | 43 | 39 | 0 | 3 | 1 |
 | `src/scattering.rs` | `tests/scattering.tcyr` | 53 | 53 | 0 | 0 | 0 |
 | `src/optics.rs` | `tests/optics.tcyr` | 5 | 4 | 0 | 1 | 0 |
-| `src/bridge.rs` | `tests/bridge.tcyr` | 38 | 4 | 0 | 0 | 34 |
+| `src/bridge.rs` | `tests/bridge.tcyr`, `tests/clock.tcyr` | 38 | 12 | 0 | 3 | 23 |
 | `src/integration/soorat.rs` | — | 7 | 0 | 0 | 0 | 7 |
 | `tests/integration.rs` | `tests/integration.tcyr` | 20 | 16 | 0 | 3 | 1 |
 | doc tests (`src/lib.rs`, `src/timekeeping.rs`) | `tests/integration.tcyr` | 2 | 2 | 0 | 0 | 0 |
-| **Total** | | **498** | **424** | **1** | **25** | **48** |
+| **Total** | | **498** | **432** | **1** | **28** | **37** |
 
 ## Doc tests
 
@@ -63,9 +63,12 @@
 | `src/reaction.rs` | `serde_roundtrip_nucleosynthesis` | n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7) |
 | `src/reaction.rs` | `serde_roundtrip_fission_yield` | n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7) |
 | `src/optics.rs` | `serde_roundtrip_spectral_line` | n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7) |
+| `src/bridge.rs` | `serde_roundtrip_simulation_clock` | n/a: serde round-trip. `SimulationClock` and `TimeContext` are not exchange types (ADR 0008): the serde form is documented and every field is public, so a consumer writes its own codec |
+| `src/bridge.rs` | `serde_roundtrip_time_context` | n/a: serde round-trip. `SimulationClock` and `TimeContext` are not exchange types (ADR 0008): the serde form is documented and every field is public, so a consumer writes its own codec |
+| `src/bridge.rs` | `serde_roundtrip_time_context_paused` | n/a: serde round-trip. `SimulationClock` and `TimeContext` are not exchange types (ADR 0008): the serde form is documented and every field is public, so a consumer writes its own codec |
 | `tests/integration.rs` | `serde_roundtrip_nucleus` | deferred: JSON for an exchange type, which M7 adds when a consumer needs it; no Cyrius consumer exists yet (port plan M7) |
 | `tests/integration.rs` | `serde_roundtrip_quark` | n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7) |
 | `tests/integration.rs` | `serde_roundtrip_decay_mode` | n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7) |
 | `tests/integration.rs` | `serde_roundtrip_quantum_numbers` | n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7) |
-| `src/bridge.rs` | the other 34 | deferred: the bridges to bijli, kimiya, hisab-mimamsa, falak, kiran/joshua and bhava, and the prakash-labelled helpers, wait on their consumers being in Cyrius (port plan §1, *Deferred until the consumers exist*). The chrono bridge is ported |
+| `src/bridge.rs` | the other 23 | deferred: the bridges to bijli, kimiya, hisab-mimamsa and falak, and the prakash-labelled helpers, wait on their consumers being in Cyrius (port plan §1, *Deferred until the consumers exist*). The chrono bridge (2.0.1) and the kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext` (2.1.0), are ported |
 | `src/integration/soorat.rs` | all 7 | deferred: the soorat integration waits on soorat (port plan §1) |

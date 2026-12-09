@@ -17,7 +17,7 @@
 | Cyrius toolchain | **6.7.18** (installed; `cyrius port` pins it) | `~/.cyrius/current` |
 | ganita | **1.2.15**, bundled in the 6.7.18 stdlib. There is no separate pin | `~/.cyrius/versions/6.7.18/lib/ganita.cyr:2` |
 | prakash | **2.15.2**, Cyrius, pinned to 6.7.18. `spd_new` and `wavelength_to_rgb` keep their 2.4.0 signatures | `/home/macro/Repos/prakash` |
-| Deferred consumers | kimiya is porting to Cyrius: its last Rust release, 1.2.0, is frozen as its oracle, and the port ships as kimiya 2.0.0 (M3 of M7 done 2026-11-09). soorat 1.0.0 and bhava 2.0.0 are still Rust and untouched since spring. bijli, jyotish, falak, hisab-mimamsa, kiran and joshua have no local repo | respective repos (`kimiya/docs/development/state.md`) |
+| Deferred consumers | kimiya is porting to Cyrius: its last Rust release, 1.2.0, is frozen as its oracle, and the port ships as kimiya 2.0.0 (M3 of M7 done 2026-11-09). soorat 1.0.0 is still Rust and untouched since spring. bhava is porting to Cyrius (its Rust 2.1.0 frozen as its oracle; M0 under way 2026-12-08): it pins tanmatra 2.0.2 under the feature `atomic_time` and moves to 2.1.0, which ships the clock types its bridge needs. bijli, jyotish, falak, hisab-mimamsa, kiran and joshua have no local repo | respective repos (`kimiya/docs/development/state.md`) |
 | Target | tanmatra **2.0.0**, Cyrius | this document |
 
 ## 0. What changed since the 6.6.5 draft
@@ -123,8 +123,7 @@ shows the feature wiring.
 | `bridge.rs`: bijli bridges (`energy_to_wavelength_nm`, `nuclear_charge_field`) | bijli is not in Cyrius (no repo yet) | bijli ports |
 | `bridge.rs`: kimiya bridges (`atomic_number_to_valence`, `neutron_count`, `mass_to_binding_deficit_mev`, `half_life_to_decay_constant`) | kimiya's Cyrius port is under way (M3 of M7, 2026-11-09); its last release is Rust 1.2.0 | kimiya 2.0.0 ships |
 | `bridge.rs`: prakash-labelled helpers (`transitions_to_wavelengths`, `nuclear_spin_to_hyperfine_scale`) | kept with the bridge module for one coherent later port | bridge phase |
-| `bridge.rs`: hisab-mimamsa and falak bridges, and `SimulationClock` (kiran/joshua) | consumers not in Cyrius | each consumer ports |
-| `bridge.rs`: bhava `TimeContext` | bhava is Rust (2.0.0) | bhava ports |
+| `bridge.rs`: hisab-mimamsa and falak bridges | consumers not in Cyrius | each consumer ports |
 | `integration/soorat.rs` (feature `soorat-compat`) | soorat is Rust (1.0.0) | soorat ports |
 
 Every deferred function is a thin wrapper over in-scope physics; for example,
@@ -136,6 +135,9 @@ Ported since 2.0.0:
 - **The chrono bridge** (`utc_date_to_tai_offset`, `utc_to_tai_seconds`, `tai_to_utc_seconds`), in 2.0.1, as
   `src/bridge.cyr`. Like the Rust bridge, it takes plain values; the stdlib `lib/chrono.cyr` supplies them, and
   `tests/bridge.tcyr` checks that recipe.
+- **The kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext`**, in 2.1.0, as `src/clock.cyr`: bhava's
+  Cyrius port needs them for its `atomic_time` bridge. Rust's enum with fields becomes a struct with a kind enum, and
+  they are not exchange types ([ADR 0008](../adr/0008-simulation-clock-and-time-context.md)).
 - **The jyotish bridge `tai_to_tt`** needs no port. It only calls `timekeeping::tai_to_tt`, which Cyrius's one flat
   namespace already has, so surface parity finds it.
 
@@ -619,9 +621,9 @@ compare. To work on the bits, take them through a helper with an untyped paramet
 
 1. **Bridges** (`src/bridge.cyr`), ported per consumer as each lands in Cyrius:
    - chrono first, against stdlib `lib/chrono.cyr`: ✅ done in 2.0.1;
-   - kimiya, bijli and bhava;
-   - hisab-mimamsa and falak (jyotish's one bridge, `tai_to_tt`, is timekeeping's);
-   - kiran/joshua (`SimulationClock`).
+   - bhava and kiran/joshua (`TimeContext`, `SimulationClock`): ✅ done in 2.1.0, as `src/clock.cyr` (ADR 0008);
+   - kimiya and bijli;
+   - hisab-mimamsa and falak (jyotish's one bridge, `tai_to_tt`, is timekeeping's).
 
    Parity comes from the Rust bridge tests in `rust-old/`.
 2. **soorat integration** (`src/soorat.cyr`), once soorat ports.
@@ -652,5 +654,6 @@ compare. To work on the bits, take them through a helper with an untyped paramet
 | M7 Release 2.0.0 | ✅ done 2026-11-08 | the full corpus, 184,995 rows, green on x86_64 ELF, x86_64 PE and aarch64 | the Rust-test ledger: all 498 Rust tests accounted for (420 ported, 1 partial, 25 n/a, 52 deferred), gated by `scripts/rust_test_ledger.py --check`; `tests/integration.tcyr` ports the integration and doc tests | every bench recorded (`docs/benchmarks-rust-v-cyrius.md`) | surface parity is the full diff (254/254, and every `rust-old/src` file classified); JSON for the exchange types deferred (no Cyrius consumer yet; the derive issue is open); VERSION 2.0.0. The tag and the release are the maintainer's |
 | Chrono bridge (2.0.1) | ✅ done 2026-11-09 | bridge 6,588: **all 0 ulp** on x86_64 ELF, x86_64 PE and aarch64 (`utc_date_to_tai_offset` A, 1,170 rows; `tai_to_utc_seconds` and `utc_to_tai_seconds` B, 2,709 each) | bridge.tcyr: the 4 chrono Rust tests, plus 3 Cyrius-only tests driving the bridge from `lib/chrono.cyr` for every month 1972–2035 (3,854 assertions) | 1 (`bridge/utc_to_tai_seconds_1000` 12× Rust, Instant) | `src/bridge.cyr` in `[lib]` and `[lib.optics]`; `chrono` in `[test] stdlib`; surface parity 4/4 for the bridge, its 27 other items deferred by consumer; `validate.py` recomputes the conversions. `lib/chrono.cyr` gets dates before 1970 wrong, so the recipe holds from 1970 on (filed: `cyrius/docs/development/issues/2026-11-09-chrono-dates-before-1970-silently-wrong.md`) |
 | Z > 1 validation (2.0.2) | ✅ done 2026-11-09 | none new: a check against NIST, not Rust | hydrogenic_nist.tcyr (61,948 assertions): `spectral_line_vacuum_nm` and the named series against 10,026 NIST level pairs per ion (worst 0.5004 / 0.5005 of B₁), `spectral_line_fine_nm` against 55 splittings per ion (0.498 / 0.547 of B₂), `reduced_mass_factor(2, 4)` against CODATA (0.501 of B₃), on all three targets | none new (no function changed) | ⁴He⁺ and ⁷Li²⁺ against NIST ASD v5.12; bounds set before the first comparison by the rule in [`reference-validation.md`](reference-validation.md). No defect found. The snapshot is in `tests/reference/nist_asd/`, and `scripts/reference/nist_levels.py` generates `tests/nist_levels_data.cyr` from it (`--check` in CI) |
-| Bridges (deferred) | ⏸ | | | | wait on bijli, kimiya, bhava, falak, hisab-mimamsa and kiran/joshua |
+| Clock bridge (2.1.0) | ✅ done 2026-12-08 | bridge +23,719 (30,307 in all): **all 0 ulp** on x86_64 ELF, x86_64 PE and aarch64 (`SimulationClock::new`, `multiplier`, `is_paused` and the five `TimeContext` accessors A; `simulation_time`, `set_multiplier`, `pause`, `resume` and `from_simulation_clock` B) | clock.tcyr: the 8 non-serde Rust tests, plus 6 Cyrius-only (54 assertions); the 3 serde tests n/a (ADR 0008) | 2 (`bridge/simulation_clock_1000` 6.5×, `bridge/time_context_from_clock_1000` 17× Rust, Instant) | `src/clock.cyr` (table-free, needs only numerics) in `[lib]` and `[lib.optics]`; `TmSimulationClock`, `TmTimeContext` with `TmTimeContextKind`; surface parity 18/18 for the bridge, 13 deferred; the oracle reads the clock's private fields through `Debug` and proves them; `validate.py` recomputes every row. Same release: `activity_bq` calls a private `_tm_decay_constant`, immune to kimiya's `decay_constant` |
+| Bridges (deferred) | ⏸ | | | | wait on bijli, kimiya, falak and hisab-mimamsa |
 | soorat integration (deferred) | ⏸ | | | | waits on soorat |

@@ -9,12 +9,23 @@
 # ── decay constant, remaining fraction, activity ────────────────────────────────────
 
 # λ = ln 2 / T½ in s⁻¹. Err(TM_ERR_INVALID_HALF_LIFE) unless T½ is positive and finite.
-# Mirrors `decay_constant`.
+# tanmatra's own callers use this private name: kimiya 2.0.1 also defines a public
+# `decay_constant`, and in a program that links both the last definition wins, which would
+# silently swap kimiya's into activity_bq (roadmap, *Names*).
 #must_use
-fn decay_constant(half_life: f64): Result {
+fn _tm_decay_constant(half_life: f64): Result {
     if (half_life <= 0.0 || _tm_is_finite(half_life) == 0) { return Err(TM_ERR_INVALID_HALF_LIFE); }
     var lambda: f64 = _TM_LN2 / half_life;
     return Ok(lambda);
+}
+
+# λ = ln 2 / T½ in s⁻¹. Err(TM_ERR_INVALID_HALF_LIFE) unless T½ is positive and finite.
+# Mirrors `decay_constant`.
+#must_use
+fn decay_constant(half_life: f64): Result {
+    var t, v = _tm_decay_constant(half_life);
+    if (is_err_result(t) == 1) { return Err(v); }
+    return Ok(v);
 }
 
 # N(t)/N₀ = (1/2)^(t/T½); 0 when T½ isn't positive and finite, or t < 0. Mirrors
@@ -29,7 +40,7 @@ fn remaining_fraction(half_life: f64, time: f64): f64 {
 # Activity A = λN in Bq. Err(TM_ERR_INVALID_HALF_LIFE) as decay_constant. Mirrors `activity_bq`.
 #must_use
 fn activity_bq(half_life: f64, num_atoms: f64): Result {
-    var t, v = decay_constant(half_life);
+    var t, v = _tm_decay_constant(half_life);
     if (is_err_result(t) == 1) { return Err(v); }
     var lambda: f64 = v;
     var a: f64 = lambda * num_atoms;

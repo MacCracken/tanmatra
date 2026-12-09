@@ -14,9 +14,11 @@
 # Rust's jyotish bridge `tai_to_tt` only calls `timekeeping::tai_to_tt`, so in Cyrius's one
 # flat namespace it is timekeeping.cyr's `tai_to_tt`.
 #
+# Rust's kiran/joshua and bhava bridges, SimulationClock and TimeContext, are ported in 2.1.0 as
+# src/clock.cyr, a module that reads no table (ADR 0008).
+#
 # Deferred until each consumer is in Cyrius (port plan §1): the bijli, kimiya, hisab-mimamsa
-# and falak bridges, the prakash-labelled helpers, kiran/joshua's SimulationClock and bhava's
-# TimeContext.
+# and falak bridges, and the prakash-labelled helpers.
 #
 # Like leap_seconds_at, which they wrap, the three functions accept any integer year and month.
 # Rust takes an i32 year and a u8 month, so values outside those ranges have no Rust

@@ -16,7 +16,8 @@ root = Path(sys.argv[1]).resolve()
 check = "--check" in sys.argv[2:]
 out_path = root / "docs/development/rust-test-ledger.md"
 
-# Rust file -> the Cyrius test file its tests are ported into (None: nothing is ported).
+# Rust file -> the Cyrius test file its tests are ported into (None: nothing is ported), or a
+# tuple of files when the port splits it (bridge.rs: the chrono bridge and the clock).
 FILES = {
     "src/particle.rs": "tests/particle.tcyr",
     "src/relativity.rs": "tests/relativity.tcyr",
@@ -28,7 +29,7 @@ FILES = {
     "src/reaction.rs": "tests/reaction.tcyr",
     "src/scattering.rs": "tests/scattering.tcyr",
     "src/optics.rs": "tests/optics.tcyr",
-    "src/bridge.rs": "tests/bridge.tcyr",
+    "src/bridge.rs": ("tests/bridge.tcyr", "tests/clock.tcyr"),
     "src/integration/soorat.rs": None,
     "tests/integration.rs": "tests/integration.tcyr",
 }
@@ -42,9 +43,12 @@ DOC_TESTS = {
 SERDE = "n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7)"
 EXCHANGE = ("deferred: JSON for an exchange type, which M7 adds when a consumer needs it; no Cyrius "
             "consumer exists yet (port plan M7)")
-BRIDGE = ("deferred: the bridges to bijli, kimiya, hisab-mimamsa, falak, kiran/joshua and bhava, and the "
-          "prakash-labelled helpers, wait on their consumers being in Cyrius (port plan §1, *Deferred until the "
-          "consumers exist*). The chrono bridge is ported")
+BRIDGE = ("deferred: the bridges to bijli, kimiya, hisab-mimamsa and falak, and the prakash-labelled helpers, "
+          "wait on their consumers being in Cyrius (port plan §1, *Deferred until the consumers exist*). The chrono "
+          "bridge (2.0.1) and the kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext` (2.1.0), are "
+          "ported")
+CLOCK_SERDE = ("n/a: serde round-trip. `SimulationClock` and `TimeContext` are not exchange types (ADR 0008): "
+               "the serde form is documented and every field is public, so a consumer writes its own codec")
 SOORAT = "deferred: the soorat integration waits on soorat (port plan §1)"
 
 # (Rust file, test) -> why it has no port. Bridge and soorat tests are covered by file below
@@ -88,6 +92,9 @@ REASONS = {
     ("tests/integration.rs", "serde_roundtrip_quark"): SERDE,
     ("tests/integration.rs", "serde_roundtrip_decay_mode"): SERDE,
     ("tests/integration.rs", "serde_roundtrip_quantum_numbers"): SERDE,
+    ("src/bridge.rs", "serde_roundtrip_simulation_clock"): CLOCK_SERDE,
+    ("src/bridge.rs", "serde_roundtrip_time_context"): CLOCK_SERDE,
+    ("src/bridge.rs", "serde_roundtrip_time_context_paused"): CLOCK_SERDE,
 }
 # Rust file -> the reason for each of its tests that is not ported (the whole file, for soorat).
 WHOLE_FILE = {"src/bridge.rs": BRIDGE, "src/integration/soorat.rs": SOORAT}
@@ -109,7 +116,16 @@ def rust_tests(rel):
 def cyrius_tests(rel):
     if rel is None:
         return set()
+    if isinstance(rel, tuple):
+        return set().union(*(cyrius_tests(r) for r in rel))
     return set(re.findall(r"^fn _t_(\w+)\(", (root / rel).read_text(), re.M))
+
+
+def cy_label(cy):
+    if cy is None:
+        return "—"
+    files = cy if isinstance(cy, tuple) else (cy,)
+    return ", ".join(f"`{c}`" for c in files)
 
 
 errors = []
@@ -131,7 +147,7 @@ for rel, cy in FILES.items():
             continue
         kind = reason.split(":")[0]
         counts[kind] += 1
-        if rel not in WHOLE_FILE:
+        if (rel, t) in REASONS:
             notes.append((rel, t, reason))
     for (r, t) in REASONS:
         if r == rel and t not in tests:
@@ -161,7 +177,7 @@ md.append("")
 md.append("| Rust file | Cyrius tests | Rust tests | Ported | Partial | N/A | Deferred |")
 md.append("|---|---|---:|---:|---:|---:|---:|")
 for rel, cy, n, c in rows:
-    md.append(f"| `{rel}` | {'`' + cy + '`' if cy else '—'} | {n} | {c['ported']} | {c['partial']} | {c['n/a']} | "
+    md.append(f"| `{rel}` | {cy_label(cy)} | {n} | {c['ported']} | {c['partial']} | {c['n/a']} | "
               f"{c['deferred']} |")
 md.append(f"| doc tests (`src/lib.rs`, `src/timekeeping.rs`) | `tests/integration.tcyr` | {len(DOC_TESTS)} | "
           f"{len(DOC_TESTS)} | 0 | 0 | 0 |")
@@ -180,7 +196,7 @@ md.append("|---|---|---|")
 for rel, t, reason in notes:
     md.append(f"| `{rel}` | `{t}` | {reason} |")
 for rel, reason in WHOLE_FILE.items():
-    left = [t for t in rust_tests(rel) if t not in cyrius_tests(FILES[rel])]
+    left = [t for t in rust_tests(rel) if t not in cyrius_tests(FILES[rel]) and (rel, t) not in REASONS]
     which = f"all {len(left)}" if len(left) == len(rust_tests(rel)) else f"the other {len(left)}"
     md.append(f"| `{rel}` | {which} | {reason} |")
 md.append("")

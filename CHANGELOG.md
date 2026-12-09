@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-08
+
+The kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext`. bhava's Cyrius port is under way, and its
+`atomic_time` bridge (bhava's M10) calls nothing else in tanmatra, so its deferral is over. [ADR
+0008](docs/adr/0008-simulation-clock-and-time-context.md) settles the form, the JSON and the release slot. No 2.0 API
+changes, and no golden value moves. The corpus grows by 23,719 rows to 215,303, all within their class on x86_64 ELF,
+PE and aarch64.
+
+### Added
+- **`TmSimulationClock` and `TmTimeContext`**, in the new `src/clock.cyr`. They are transcribed from tanmatra
+  1.2.1's `bridge.rs`, which is textually identical in the 1.3.0 oracle. Both are in both bundles.
+  - **The clock:** `TmSimulationClock_new`, `_simulation_time`, `_multiplier`, `_is_paused`, `_set_multiplier`,
+    `_pause` and `_resume`. It is a struct of three public f64 fields: `origin_tai_s`, `accumulated_s` and
+    `multiplier`.
+  - **The context:** Rust's enum with fields becomes `struct TmTimeContext` with a kind from the new append-only
+    `TmTimeContextKind` (`TM_TIME_CONTEXT_REAL_TIME` = 0, `_SIMULATED` = 1, `_PAUSED` = 2, and
+    `TM_TIME_CONTEXT_COUNT`). Its methods are `TmTimeContext_real_time`, `_from_simulation_clock` (taking a
+    `*TmSimulationClock`), `_tai_seconds`, `_effective_elapsed_s`, `_is_paused`, `_is_real_time` and `_multiplier`.
+    Rust's variant literals become `TmTimeContext_simulated(tai, sim, multiplier)` and
+    `TmTimeContext_paused(tai, sim)`.
+  - **As in Rust,** nothing validates, so NaN, ±∞ and negative values pass through. `simulation_time` keeps Rust's
+    operation order, and `is_paused` is an IEEE `== 0.0`: −0.0 pauses and NaN doesn't.
+  - **The layout is canonical:** a field the variant lacks is +0.0. A hand-built kind outside the enum gets NaN from
+    the f64 accessors and 0 from the predicates.
+  - The module reads no table and needs only `numerics.cyr`, so the clock adds no static data beyond its enum.
+  - **Verified.** All 23,719 new `bridge.tsv` golden rows are 0 ulp on x86_64 ELF, PE and aarch64. The oracle reads
+    the clock's private fields from its `Debug` rendering and proves them against its API before writing a row.
+    `validate.py` recomputes every row in Python from the Rust text, and a planted wrong row fails it.
+  - `tests/clock.tcyr` ports the 8 non-serde Rust tests, plus 6 Cyrius-only tests: the rate edges, an unchanged
+    receiver, the canonical layout, the accessors by kind, a kind out of range, and bhava's pause-boundary sequence
+    (54 assertions). It includes only `numerics.cyr` and `clock.cyr`.
+  - Benches `bridge/simulation_clock_1000`, 22.3 µs (6.5× Rust's `Instant` time), and
+    `bridge/time_context_from_clock_1000`, 38.3 µs (17×).
+- **ADR 0008.** These are not exchange types: no consumer exchanges them, and bhava's two serde tests compare values,
+  not bytes. tanmatra ships no codec. The ADR and `src/clock.cyr` document serde's wire form instead, checked with
+  serde_json 1.0.154, and every field and per-variant constructor is public, so a consumer writes its own codec.
+  Rust's 3 serde tests are recorded n/a.
+- **Rust-test ledger:** 432 ported, 1 partial, 28 n/a, 37 deferred (was 424 / 25 / 48). The ledger script lets one
+  Rust file map to several Cyrius test files. **Surface parity:** the bridge has 18 of 18 ported items present,
+  and 13 are still deferred.
+
+### Changed
+- **`activity_bq` calls a private `_tm_decay_constant`.** kimiya 2.0.1 also exports `decay_constant`, and in a
+  program that links both the last definition wins. That swapped kimiya's into tanmatra's `activity_bq`: with
+  kimiya linked, `activity_bq(+inf, 1)` returned Ok instead of `Err(TM_ERR_INVALID_HALF_LIFE)`. Re-run against the
+  kimiya 2.0.1 and hisab 3.4.1 bundles, it now returns tanmatra's error. The public `decay_constant` is unchanged
+  and delegates to the private name. `q_value` has no internal caller. The roadmap plans prefixed names for the 185
+  bare public functions at 3.0, with aliases in 2.x.
+- **The release plan moves one minor:** atomic structure is now 2.2.0, and simulation support 2.3.0. The roadmap
+  and port plan list bhava as a Cyrius consumer: its port is under way, pins tanmatra 2.0.2 and will pin this release.
+- **Naming rule (CLAUDE.md):** an enum whose variants carry fields becomes a `Tm<Name>` struct with a kind enum.
+  tanmatra's own code calls a private `_tm_` name where a sibling exports the same bare name.
+
 ## [2.0.2] — 2026-11-09
 
 The roadmap's one unblocked 2.0.x item: the Z > 1 validation. No function changes, so the bundles differ from 2.0.1

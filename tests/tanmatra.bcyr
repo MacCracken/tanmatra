@@ -26,6 +26,7 @@ include "src/scattering.cyr"
 include "src/timekeeping_data.cyr"
 include "src/timekeeping.cyr"
 include "src/bridge.cyr"
+include "src/clock.cyr"
 
 # A sink the timed loops write to, so their results are used.
 var _bench_sink = 0;
@@ -360,6 +361,40 @@ fn bench_utc_to_tai_seconds_1000() {
     }
 }
 
+# bridge/simulation_clock_1000 (Cyrius-only; Rust has no clock bench): a clock re-rated 1000
+# times, at TAI k to the rate (k mod 4) × 0.5 (so it pauses every fourth step), and read 0.5 s
+# after each re-rating.
+fn bench_simulation_clock_1000() {
+    var c = TmSimulationClock_new(0.0);
+    var k = 0;
+    while (k < 1000) {
+        var t: f64 = f64_from(k);
+        var m: f64 = f64_from(k % 4) * 0.5;
+        c = c.set_multiplier(t, m);
+        var s: f64 = c.simulation_time(t + 0.5);
+        _bench_sink = s;
+        k = k + 1;
+    }
+}
+
+# bridge/time_context_from_clock_1000 (Cyrius-only): 1000 contexts of a 10× clock at TAI k, each
+# read as bhava's atomic_time bridge reads one per tick (elapsed time, rate, paused).
+fn bench_time_context_from_clock_1000() {
+    var c0 = TmSimulationClock_new(0.0);
+    var c = c0.set_multiplier(0.0, 10.0);
+    var k = 0;
+    while (k < 1000) {
+        var t: f64 = f64_from(k);
+        var x = TmTimeContext_from_simulation_clock(&c, t);
+        var e: f64 = x.effective_elapsed_s();
+        var m: f64 = x.multiplier();
+        var s: f64 = e + m;
+        _bench_sink = s;
+        _bench_sink = x.is_paused();
+        k = k + 1;
+    }
+}
+
 # Times `rounds` calls of a body fn per batch, over `batches` batches.
 fn run(name, fp, rounds, batches) {
     var b = bench_new(name);
@@ -401,6 +436,8 @@ fn main(): i64 {
     run("scattering/pair_production_1000", &bench_pair_production_1000, 20, 20);
     run("timekeeping/atomic_instant_add_seconds_1000", &bench_atomic_instant_add_seconds_1000, 50, 20);
     run("bridge/utc_to_tai_seconds_1000", &bench_utc_to_tai_seconds_1000, 50, 20);
+    run("bridge/simulation_clock_1000", &bench_simulation_clock_1000, 50, 20);
+    run("bridge/time_context_from_clock_1000", &bench_time_context_from_clock_1000, 50, 20);
     return 0;
 }
 

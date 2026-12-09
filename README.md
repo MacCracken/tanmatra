@@ -5,10 +5,10 @@
 [![CI](https://github.com/MacCracken/tanmatra/actions/workflows/ci.yml/badge.svg)](https://github.com/MacCracken/tanmatra/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-tanmatra **2.0.2** is a Cyrius library: a parity port of the Rust crate **1.3.0** (the crates.io and docs.rs
+tanmatra **2.1.0** is a Cyrius library: a parity port of the Rust crate **1.3.0** (the crates.io and docs.rs
 release), which stays frozen in [`rust-old/`](rust-old/) as the reference implementation. Every function is
 checked against it value by value:
-- **191,583 golden rows**, all within their tolerance class and almost all bit-identical, on x86_64 Linux,
+- **215,303 golden rows**, all within their tolerance class and almost all bit-identical, on x86_64 Linux,
   Windows PE and aarch64 ([port parity](docs/development/port-parity.md));
 - **the Rust tests**: every one of the 498 is ported or accounted for in the
   [Rust-test ledger](docs/development/rust-test-ledger.md).
@@ -34,6 +34,7 @@ the current state.
 | `timekeeping` | CIPM 2025 frequency standards, TAI/UTC/TT/GPS/TCG/TCB/TDB, leap seconds, relativistic clock corrections |
 | `optics` | prakash spectral power distributions and colours (the optional `optics` profile) |
 | `bridge` | The chrono bridge: ΔAT for a UTC year and month, TAI ↔ UTC seconds since 1958 (a `lib/chrono.cyr` datetime supplies them, from 1970 on). The other bridges wait on their consumers |
+| `clock` | Simulation time anchored to TAI: `TmSimulationClock` (pause, fast-forward, slow motion) and `TmTimeContext` (real time, simulated or paused), the kiran/joshua and bhava bridges ([ADR 0008](docs/adr/0008-simulation-clock-and-time-context.md)) |
 | `error` | `TM_ERR_*` codes for the 6 `TanmatraError` variants |
 
 The tables (`*_data.cyr`, `constants.cyr`) are generated from the oracle by [`scripts/oracle/`](scripts/oracle/),
@@ -46,7 +47,7 @@ Declare it in your `cyrius.cyml` and vendor it with `cyrius deps`:
 ```toml
 [deps.tanmatra]
 git = "https://github.com/MacCracken/tanmatra.git"
-tag = "2.0.2"
+tag = "2.1.0"
 modules = ["dist/tanmatra.cyr"]
 ```
 
@@ -133,8 +134,8 @@ python3 -I scripts/rust_test_ledger.py . --check                                
 |---------|---------|-------------|
 | `optics` | No | prakash spectral power distributions and colours: `[lib.optics]` and `dist/tanmatra-optics.cyr` |
 
-The Rust crate's `std`, `logging` and `full` features have no Cyrius counterpart. The bridges and the soorat
-integration wait on their consumers (port plan §6).
+The Rust crate's `std`, `logging` and `full` features have no Cyrius counterpart. The remaining bridges and the
+soorat integration wait on their consumers (port plan §6).
 
 ## License
 

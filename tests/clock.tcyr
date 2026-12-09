@@ -1,0 +1,282 @@
+# clock.tcyr — SimulationClock and TimeContext (src/clock.cyr, 2.1.0).
+#
+# Ported one for one (each test_group is the Rust test's name): the 8 non-serde tests of the
+# kiran/joshua and bhava bridges in rust-old/src/bridge.rs. Their 3 serde round-trips are not
+# carried over: these are not exchange types (ADR 0008; docs/development/rust-test-ledger.md).
+# The golden corpus separately checks every function against the oracle (tests/parity.tcyr,
+# 23,719 bridge rows).
+#
+# Cyrius only: the rate edges bhava relies on (−0.0 pauses, NaN and ±∞ run), the receiver left
+# unchanged, the canonical layout (a field a variant lacks is +0.0), the per-variant
+# constructors, a hand-built kind out of range, and bhava's pause-boundary sequence.
+#
+# This file includes only numerics.cyr and clock.cyr, so it also proves the module needs no
+# table and nothing else from tanmatra.
+
+include "src/numerics.cyr"
+include "src/clock.cyr"
+
+alloc_init();
+
+# 1 if |a - b| < eps.
+#must_use
+fn near(a: f64, b: f64, eps: f64): i64 {
+    if (f64_abs(a - b) < eps) { return 1; }
+    return 0;
+}
+
+# 1 if x is NaN.
+#must_use
+fn is_nan(x: f64): i64 {
+    if (x != x) { return 1; }
+    return 0;
+}
+
+# ── ported: the kiran/joshua bridge ─────────────────────────────────────────────────
+
+fn _t_simulation_clock_realtime() {
+    test_group("simulation_clock_realtime");
+    var clock = TmSimulationClock_new(100.0);
+    var s: f64 = clock.simulation_time(200.0);
+    assert(near(s, 100.0, 0.0000000001) == 1, "100 s of TAI at 1x is 100 simulation seconds");
+    var m: f64 = clock.multiplier();
+    assert(near(m, 1.0, 0.0000000001) == 1, "a new clock runs at 1x");
+}
+
+fn _t_simulation_clock_fast_forward() {
+    test_group("simulation_clock_fast_forward");
+    var c0 = TmSimulationClock_new(0.0);
+    var clock = c0.set_multiplier(0.0, 10.0);
+    var s: f64 = clock.simulation_time(5.0);
+    assert(near(s, 50.0, 0.0000000001) == 1, "at TAI 5 and 10x: 0 + 10 x 5 = 50");
+}
+
+fn _t_simulation_clock_pause_resume() {
+    test_group("simulation_clock_pause_resume");
+    var clock = TmSimulationClock_new(0.0);
+    var paused = clock.pause(10.0);
+    assert(paused.is_paused() == 1, "paused at TAI 10");
+    var frozen: f64 = paused.simulation_time(100.0);
+    assert(near(frozen, 10.0, 0.0000000001) == 1, "simulation time frozen at 10 whatever the TAI");
+    var resumed = paused.resume(20.0);
+    assert(resumed.is_paused() == 0, "resumed at TAI 20");
+    var s: f64 = resumed.simulation_time(25.0);
+    assert(near(s, 15.0, 0.0000000001) == 1, "5 s after the resume: 10 + 5 = 15");
+}
+
+fn _t_simulation_clock_slow_motion() {
+    test_group("simulation_clock_slow_motion");
+    var c0 = TmSimulationClock_new(0.0);
+    var clock = c0.set_multiplier(0.0, 0.5);
+    var s: f64 = clock.simulation_time(10.0);
+    assert(near(s, 5.0, 0.0000000001) == 1, "at TAI 10 and 0.5x: 5");
+}
+
+# ── ported: the bhava bridge ────────────────────────────────────────────────────────
+
+fn _t_time_context_real_time() {
+    test_group("time_context_real_time");
+    var ctx = TmTimeContext_real_time(1000000.0);
+    assert(ctx.is_real_time() == 1, "real time");
+    assert(ctx.is_paused() == 0, "not paused");
+    var m: f64 = ctx.multiplier();
+    assert(near(m, 1.0, 0.0000000001) == 1, "multiplier 1");
+    var t: f64 = ctx.tai_seconds();
+    assert(near(t, 1000000.0, 0.0000000001) == 1, "TAI 1e6");
+}
+
+fn _t_time_context_from_clock_running() {
+    test_group("time_context_from_clock_running");
+    var c0 = TmSimulationClock_new(0.0);
+    var clock = c0.set_multiplier(0.0, 3.0);
+    var ctx = TmTimeContext_from_simulation_clock(&clock, 10.0);
+    assert(ctx.is_paused() == 0, "not paused");
+    assert(ctx.is_real_time() == 0, "not real time");
+    var m: f64 = ctx.multiplier();
+    assert(near(m, 3.0, 0.0000000001) == 1, "multiplier 3");
+    var e: f64 = ctx.effective_elapsed_s();
+    assert(near(e, 30.0, 0.0000000001) == 1, "10 s at 3x: 30 simulation seconds");
+}
+
+fn _t_time_context_from_clock_paused() {
+    test_group("time_context_from_clock_paused");
+    var c0 = TmSimulationClock_new(0.0);
+    var clock = c0.pause(5.0);
+    var ctx = TmTimeContext_from_simulation_clock(&clock, 100.0);
+    assert(ctx.is_paused() == 1, "paused");
+    var m: f64 = ctx.multiplier();
+    assert(f64_abs(m) < 0.0000000001, "multiplier 0");
+    var e: f64 = ctx.effective_elapsed_s();
+    assert(near(e, 5.0, 0.0000000001) == 1, "frozen at 5 simulation seconds");
+}
+
+fn _t_time_context_tai_all_variants() {
+    test_group("time_context_tai_all_variants");
+    var tai: f64 = 42.0;
+    var rt = TmTimeContext_real_time(tai);
+    var sim = TmTimeContext_simulated(tai, 100.0, 2.0);
+    var paused = TmTimeContext_paused(tai, 50.0);
+    var a: f64 = rt.tai_seconds();
+    var b: f64 = sim.tai_seconds();
+    var c: f64 = paused.tai_seconds();
+    assert(near(a, tai, 0.0000000001) == 1, "RealTime");
+    assert(near(b, tai, 0.0000000001) == 1, "Simulated");
+    assert(near(c, tai, 0.0000000001) == 1, "Paused");
+}
+
+# ── Cyrius only ─────────────────────────────────────────────────────────────────────
+
+# is_paused is an IEEE `multiplier == 0.0`, as in Rust: −0.0 pauses, while NaN, ±∞ and a
+# negative rate run, and from_simulation_clock carries such a rate through unchanged. bhava's
+# tests rely on both (its rate scales sanitize a NaN, infinite or negative rate to 0).
+fn _t_clock_rate_edges() {
+    test_group("clock_rate_edges");
+    var c0 = TmSimulationClock_new(0.0);
+    var nz: f64 = -0.0;
+    var z = c0.set_multiplier(0.0, nz);
+    assert(z.is_paused() == 1, "a -0.0 rate is paused");
+    var zc = TmTimeContext_from_simulation_clock(&z, 10.0);
+    assert(zc.is_paused() == 1, "and its context is Paused");
+    var nan: f64 = _tm_nan();
+    var n = c0.set_multiplier(0.0, nan);
+    assert(n.is_paused() == 0, "a NaN rate is not paused");
+    var nc = TmTimeContext_from_simulation_clock(&n, 10.0);
+    assert(nc.kind == TM_TIME_CONTEXT_SIMULATED, "and its context is Simulated");
+    var nm: f64 = nc.multiplier();
+    assert(is_nan(nm) == 1, "with the NaN rate");
+    var inf: f64 = 1.0 / 0.0;
+    var ninf: f64 = -inf;
+    _rate_runs(inf);
+    _rate_runs(ninf);
+    _rate_runs(-2.0);
+}
+
+# A clock re-rated to `r` at TAI 0 runs, and its context carries `r` bit for bit.
+fn _rate_runs(r: f64) {
+    var c0 = TmSimulationClock_new(0.0);
+    var c = c0.set_multiplier(0.0, r);
+    assert(c.is_paused() == 0, "an infinite or negative rate runs");
+    var x = TmTimeContext_from_simulation_clock(&c, 10.0);
+    var xm: f64 = x.multiplier();
+    assert(_tm_bits(xm) == _tm_bits(r), "and the context carries it unchanged");
+}
+
+# set_multiplier, pause and resume return a new clock; the receiver is unchanged (Rust's take
+# `self` by value, a copy).
+fn _t_clock_receiver_unchanged() {
+    test_group("clock_receiver_unchanged");
+    var c = TmSimulationClock_new(100.0);
+    var a = c.set_multiplier(150.0, 4.0);
+    var b = c.pause(150.0);
+    var r = c.resume(150.0);
+    var o: f64 = c.origin_tai_s;
+    var acc: f64 = c.accumulated_s;
+    var m: f64 = c.multiplier;
+    assert(o == 100.0 && acc == 0.0 && m == 1.0, "the receiver keeps (100, 0, 1)");
+    var ao: f64 = a.origin_tai_s;
+    var aa: f64 = a.accumulated_s;
+    var am: f64 = a.multiplier;
+    assert(ao == 150.0 && aa == 50.0 && am == 4.0, "set_multiplier: origin 150, 50 accumulated, rate 4");
+    var bm: f64 = b.multiplier;
+    var rm: f64 = r.multiplier;
+    assert(bm == 0.0 && rm == 1.0, "pause rates 0, resume rates 1");
+}
+
+# A field a variant lacks is +0.0 (its bits are 0), whatever the source: the canonical layout.
+fn _t_time_context_canonical_fields() {
+    test_group("time_context_canonical_fields");
+    var rt = TmTimeContext_real_time(7.0);
+    assert(rt.kind == TM_TIME_CONTEXT_REAL_TIME, "real_time is RealTime");
+    assert(_tm_bits(rt.sim_elapsed_s) == 0 && _tm_bits(rt.multiplier) == 0, "RealTime: sim and rate +0.0");
+    var p = TmTimeContext_paused(7.0, 3.0);
+    assert(p.kind == TM_TIME_CONTEXT_PAUSED, "paused is Paused");
+    assert(_tm_bits(p.multiplier) == 0, "Paused: rate +0.0");
+    var c0 = TmSimulationClock_new(0.0);
+    var nz: f64 = -0.0;
+    var z = c0.set_multiplier(0.0, nz);
+    var zc = TmTimeContext_from_simulation_clock(&z, 10.0);
+    assert(_tm_bits(zc.multiplier) == 0, "a clock paused at -0.0 gives a Paused context with rate +0.0");
+    var s = TmTimeContext_simulated(7.0, 3.0, 2.5);
+    assert(s.kind == TM_TIME_CONTEXT_SIMULATED, "simulated is Simulated");
+    var st: f64 = s.tai_seconds;
+    var ss: f64 = s.sim_elapsed_s;
+    var sm: f64 = s.multiplier;
+    assert(st == 7.0 && ss == 3.0 && sm == 2.5, "Simulated keeps its three fields");
+}
+
+# The accessors answer by kind, as Rust's match does: RealTime's elapsed time is its TAI, and
+# its rate is 1.0, not the stored +0.0.
+fn _t_time_context_accessors_by_kind() {
+    test_group("time_context_accessors_by_kind");
+    var rt = TmTimeContext_real_time(3600.0);
+    var re: f64 = rt.effective_elapsed_s();
+    var rm: f64 = rt.multiplier();
+    assert(re == 3600.0 && rm == 1.0, "RealTime: elapsed = TAI, rate 1");
+    var s = TmTimeContext_simulated(3600.0, 36000.0, 10.0);
+    var se: f64 = s.effective_elapsed_s();
+    var sm: f64 = s.multiplier();
+    assert(se == 36000.0 && sm == 10.0, "Simulated: elapsed = sim, its rate");
+    var p = TmTimeContext_paused(3600.0, 1800.0);
+    var pe: f64 = p.effective_elapsed_s();
+    var pm: f64 = p.multiplier();
+    assert(pe == 1800.0 && pm == 0.0, "Paused: elapsed = frozen sim, rate 0");
+}
+
+# A hand-built kind outside TmTimeContextKind, which Rust can't hold: NaN from the f64
+# accessors and 0 from the predicates, never an abort (port plan §5, Names).
+fn _t_time_context_kind_out_of_range() {
+    test_group("time_context_kind_out_of_range");
+    _kind_out_of_range(3);
+    _kind_out_of_range(-1);
+    _kind_out_of_range(1000);
+}
+
+# A Simulated context whose kind is overwritten with `kind`.
+fn _kind_out_of_range(kind) {
+    var x = TmTimeContext_simulated(1.0, 2.0, 3.0);
+    x.kind = kind;
+    var t: f64 = x.tai_seconds();
+    var e: f64 = x.effective_elapsed_s();
+    var m: f64 = x.multiplier();
+    assert(is_nan(t) == 1 && is_nan(e) == 1 && is_nan(m) == 1, "f64 accessors give NaN");
+    assert(x.is_paused() == 0 && x.is_real_time() == 0, "predicates give 0");
+}
+
+# bhava's delta_seconds_across_pause_boundary, through tanmatra's API: a clock running from
+# TAI 0 is read at 100, paused at 150, read at 200, resumed at 200 and read at 210.
+fn _t_bhava_pause_boundary() {
+    test_group("bhava_pause_boundary");
+    var clock = TmSimulationClock_new(0.0);
+    var prev = TmTimeContext_from_simulation_clock(&clock, 100.0);
+    var paused = clock.pause(150.0);
+    var now = TmTimeContext_from_simulation_clock(&paused, 200.0);
+    var resumed = paused.resume(200.0);
+    var later = TmTimeContext_from_simulation_clock(&resumed, 210.0);
+    var a: f64 = prev.effective_elapsed_s();
+    var b: f64 = now.effective_elapsed_s();
+    var c: f64 = later.effective_elapsed_s();
+    assert(a == 100.0 && b == 150.0 && c == 160.0, "100, then frozen at 150, then 160");
+    assert(prev.is_paused() == 0 && now.is_paused() == 1 && later.is_paused() == 0, "running, paused, running");
+}
+
+# Runs every test and returns the failure count.
+fn main(): i64 {
+    _t_simulation_clock_realtime();
+    _t_simulation_clock_fast_forward();
+    _t_simulation_clock_pause_resume();
+    _t_simulation_clock_slow_motion();
+    _t_time_context_real_time();
+    _t_time_context_from_clock_running();
+    _t_time_context_from_clock_paused();
+    _t_time_context_tai_all_variants();
+    _t_clock_rate_edges();
+    _t_clock_receiver_unchanged();
+    _t_time_context_canonical_fields();
+    _t_time_context_accessors_by_kind();
+    _t_time_context_kind_out_of_range();
+    _t_bhava_pause_boundary();
+    return assert_summary();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -47,7 +47,10 @@ stdlib = ["assert", "bench", "chrono"]
 # resolves at file scope against what precedes it. The full order (port plan §2 step 3):
 #   error → numerics → constants → particle_data → particle → relativity → nucleus_data →
 #   nucleus → shell_model → decay_data → decay → atomic_data → atomic_config →
-#   atomic_hydrogenic → atomic_qed → reaction_data → reaction → scattering → timekeeping
+#   atomic_hydrogenic → atomic_qed → reaction_data → reaction → scattering → timekeeping_data →
+#   timekeeping → bridge → clock
+# clock (2.1.0) reads no table and needs only numerics, so a clock-only profile could bundle
+# numerics → clock alone (ADR 0008).
 # Modules are appended as their milestone lands. constants.cyr and *_data.cyr are generated
 # by scripts/oracle; never edit them. `cyrius distlib --all` writes [lib] and every profile.
 [lib]
@@ -73,6 +76,7 @@ modules = [
     "src/timekeeping_data.cyr",
     "src/timekeeping.cyr",
     "src/bridge.cyr",
+    "src/clock.cyr",
 ]
 
 # The optics profile: the core plus src/optics.cyr, which needs prakash. Consumers who want it
@@ -101,6 +105,7 @@ modules = [
     "src/timekeeping_data.cyr",
     "src/timekeeping.cyr",
     "src/bridge.cyr",
+    "src/clock.cyr",
     "src/optics_data.cyr",
     "src/optics.cyr",
 ]

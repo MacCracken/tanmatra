@@ -285,6 +285,33 @@ first comparison:
   `timekeeping.tsv`'s `leap_seconds_at` rows, and against the IERS shape: 0 before 1972, 10 at 1972-01, +1 s steps,
   37 from 2017-01.
 
+## Clock bridge (2.1.0)
+
+`SimulationClock` and `TimeContext` (ADR 0008) add 23,719 `bridge.tsv` rows. All are **0 ulp on all three targets**,
+on the first comparison:
+
+| Function | Class | Rows | x86_64 ELF and PE | aarch64 |
+|---|---|---|---|---|
+| `SimulationClock::new` | A | 37 | all equal | all equal |
+| `SimulationClock::multiplier`, `is_paused` | A | 72 each | all equal | all equal |
+| `SimulationClock::simulation_time` | B | 2,664 | all 0 | all 0 |
+| `SimulationClock::pause`, `resume` | B | 2,664 each | all 0 | all 0 |
+| `SimulationClock::set_multiplier` | B | 7,200 | all 0 | all 0 |
+| `TimeContext::real_time` | A | 37 | all equal | all equal |
+| `TimeContext::from_simulation_clock` | B | 2,664 | all 0 | all 0 |
+| `TimeContext::tai_seconds`, `effective_elapsed_s`, `multiplier`, `is_paused`, `is_real_time` | A | 1,129 each | all equal | all equal |
+
+- Every class-B function is one multiply-add, `acc + m × (t − origin)`, in Rust's order with no fused multiply-add, so
+  0 ulp was the expectation. The grid crosses the float specials (−0.0 and NaN rates included) with 72 clocks built
+  through the API and 37 instants.
+- Rust's clock fields are private. The oracle reads them from `Debug` (shortest round-trip floats) and proves them
+  against `multiplier()` and `simulation_time` before writing a row.
+- A context's row carries the union of the variants' fields, with a field its variant lacks as +0.0. The class-A rows
+  for `real_time` therefore pin the canonical zeros bit for bit. `tests/clock.tcyr` pins Paused's zero rate, which
+  `from_simulation_clock`'s class-B rows can't tell from −0.0.
+- `validate.py` recomputes every clock row in Python from the Rust 1.2.1 text and finds the same bits. A planted
+  wrong row (a 1-ulp `simulation_time`, a Simulated for a Paused, a RealTime rate of 0) fails it.
+
 ## Rule for the class-C bounds of tanmatra's own functions
 
 Class C stays for formulas built on exp, ln, pow, sin, cos, tan or sinh, such as the shell term, Dirac, the

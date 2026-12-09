@@ -27,7 +27,8 @@ timekeeping. Every value comes from an evaluated primary source.
 
 ## Consumers
 
-prakash (optics/light), kiran (game engine), joshua (game manager), and any AGNOS component needing physics computations.
+prakash (optics/light), kiran (game engine), joshua (game manager), bhava (personality engine: its `atomic_time` bridge
+uses the clock types), and any AGNOS component needing physics computations.
 
 ## Quick Start
 
@@ -128,7 +129,11 @@ compiles that `test` and `build` drive, never from `cyrius lint`. Each one is a 
 - **Function names follow the Rust API:**
   - free functions keep their names;
   - an enum's methods become `snake(enum)_method(v)`;
-  - a struct is `Tm<Name>` with an `impl` block.
+  - a struct is `Tm<Name>` with an `impl` block;
+  - an enum whose variants carry fields is a struct too: `Tm<Name>` with a `TM_<NAME>_*` kind enum, the union of the
+    variants' fields (a field its variant lacks is +0.0) and one constructor per variant (ADR 0008).
+- **tanmatra's own code calls a private `_tm_` name** when a sibling exports the same bare public name
+  (`_tm_decay_constant`; kimiya has `decay_constant`). The last definition wins when both are linked.
 
   The port plan §5 *Names* has the details, and `scripts/surface_parity.py` checks them.
 - Build with `cyrius build`, not raw `cat file | cc5` — the manifest auto-resolves deps.
