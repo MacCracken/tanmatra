@@ -30,13 +30,19 @@ struct TmNuclearReaction {
 }
 
 impl TmNuclearReaction {
-    # Product nucleus k, a nucleus word; k must be below product_count.
+    # Product nucleus k of product_count, a nucleus word; 0 (no nucleus) when k is out of range.
     #must_use
-    fn product(self, k): i64 { return load64(self.products + k * 8); }
+    fn product(self, k): i64 {
+        if (k < 0 || k >= self.product_count) { return 0; }
+        return load64(self.products + k * 8);
+    }
 
-    # Exit-channel lepton k, a TmLepton; k must be below lepton_count.
+    # Exit-channel lepton k of lepton_count, a TmLepton; -1 when k is out of range.
     #must_use
-    fn lepton(self, k): i64 { return load64(self.leptons_out + k * 8); }
+    fn lepton(self, k): i64 {
+        if (k < 0 || k >= self.lepton_count) { return 0 - 1; }
+        return load64(self.leptons_out + k * 8);
+    }
 
     # The net change in the nuclei's charge, products − reactants, in e: for a balanced
     # reaction, minus the leptons' charge (−2 for 4p → ⁴He + 2e⁺ + 2ν). Mirrors
@@ -286,13 +292,17 @@ struct TmNucleosynthesisPathway {
 }
 
 impl TmNucleosynthesisPathway {
-    # Step k, by value; k must be below step_count.
+    # Step k of step_count, by value; its nucleus is 0 and its reaction "" when k is out of range.
     #must_use
     fn step(self, k): TmNucleosynthesisStep {
         var s: TmNucleosynthesisStep;
-        var at = self.first_step + k;
-        s.nucleus = _TM_PATHWAY_STEP_NUCLEUS[at];
-        s.reaction = &_TM_REACTION_TEXT + _TM_PATHWAY_STEP_REACTION_OFFSET[at];
+        s.nucleus = 0;
+        s.reaction = "";
+        if (k >= 0 && k < self.step_count) {
+            var at = self.first_step + k;
+            s.nucleus = _TM_PATHWAY_STEP_NUCLEUS[at];
+            s.reaction = &_TM_REACTION_TEXT + _TM_PATHWAY_STEP_REACTION_OFFSET[at];
+        }
         return s;
     }
 }

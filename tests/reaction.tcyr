@@ -4,8 +4,9 @@
 # serde_roundtrip_nucleosynthesis and serde_roundtrip_fission_yield (NuclearReaction's JSON is
 # M7's, as an exchange type; the other three types are not exchange types). Each Rust
 # `.unwrap()` is an assert on the Ok or Some tag before the payload is read, and each
-# `.iter().find(..)` a search for the index, asserted found. The golden corpus separately
-# checks every function against the oracle on the M4 grid, in its tolerance class
+# `.iter().find(..)` a search for the index, asserted found. Two more tests are Cyrius-only: an
+# index outside a pathway, a reaction's products and leptons, or a table. The golden corpus
+# separately checks every function against the oracle on the M4 grid, in its tolerance class
 # (tests/parity.tcyr).
 
 include "tests/ulp.cyr"
@@ -500,6 +501,67 @@ fn _t_resonance_integral_cs133_large() {
     assert(near(ri, 405.4, 0.000000001), "Cs-133 resonance integral 405.4 b");
 }
 
+# pathway.step(k) for a k outside the pathway: no nucleus and an empty reaction.
+fn _bad_step(pathway: TmNucleosynthesisPathway, k) {
+    var st: TmNucleosynthesisStep = pathway.step(k);
+    assert_eq(st.nucleus, 0, "no nucleus");
+    assert_eq(streq(st.reaction, ""), 1, "empty reaction");
+}
+
+# Cyrius-only: a Rust Vec panics on an index past its end; the accessors answer it. The step past
+# the s-process's last is the r-process's first in the shared table, so it must not be returned.
+fn _t_reaction_index_out_of_range() {
+    test_group("reaction_index_out_of_range");
+    var s: TmNucleosynthesisPathway = s_process_main();
+    _bad_step(s, s.step_count);
+    _bad_step(s, 0 - 1);
+    _bad_step(s, 100000000);
+    var r: TmNucleosynthesisPathway = r_process_main();
+    _bad_step(r, r.step_count);
+    _bad_step(r, 0 - 1);
+    # p + p -> D + e+ + nu: one product, two leptons.
+    var pp: TmNuclearReaction = pp_chain_step1();
+    assert_eq(pp.product(0), _new_nucleus(1, 2), "the deuteron");
+    assert_eq(pp.product(1), 0, "one past the last product");
+    assert_eq(pp.product(0 - 1), 0, "product -1");
+    assert_eq(pp.product(100000000), 0, "product 100000000");
+    assert_eq(pp.lepton(0), TM_LEPTON_ELECTRON, "the positron");
+    assert_eq(pp.lepton(1), TM_LEPTON_ELECTRON_NEUTRINO, "the neutrino");
+    assert_eq(pp.lepton(2), 0 - 1, "one past the last lepton");
+    assert_eq(pp.lepton(0 - 1), 0 - 1, "lepton -1");
+    assert_eq(pp.lepton(100000000), 0 - 1, "lepton 100000000");
+}
+
+# thermal_neutron_cross_section(k) for a k outside its table: every field 0.
+fn _bad_thermal(k) {
+    var x: TmThermalCrossSection = thermal_neutron_cross_section(k);
+    assert_eq(x.target, 0, "no target");
+    var sa: f64 = x.absorption_barns;
+    var sf: f64 = x.fission_barns;
+    var ss: f64 = x.scattering_barns;
+    assert(sa == 0.0 && sf == 0.0 && ss == 0.0, "cross sections 0");
+}
+
+# A fission yield read with a k outside its table: both fields 0.
+fn _no_yield(y: TmFissionYield) {
+    var f: f64 = y.yield_fraction;
+    assert(y.mass_number == 0 && f == 0.0, "no yield");
+}
+
+# Cyrius-only: as above, for the cross-section and yield tables.
+fn _t_table_index_out_of_range() {
+    test_group("table_index_out_of_range");
+    _bad_thermal(thermal_neutron_cross_section_count());
+    _bad_thermal(0 - 1);
+    _bad_thermal(100000000);
+    _no_yield(u235_fission_yield(u235_fission_yield_count()));
+    _no_yield(u235_fission_yield(0 - 1));
+    _no_yield(u235_fission_yield(100000000));
+    _no_yield(pu239_fission_yield(pu239_fission_yield_count()));
+    _no_yield(pu239_fission_yield(0 - 1));
+    _no_yield(pu239_fission_yield(100000000));
+}
+
 # Runs every test and returns the failure count.
 fn main(): i64 {
     _t_dt_fusion_q_value();
@@ -541,6 +603,8 @@ fn main(): i64 {
     _t_resonance_integral_unknown_returns_none();
     _t_resonance_integral_all_positive();
     _t_resonance_integral_cs133_large();
+    _t_reaction_index_out_of_range();
+    _t_table_index_out_of_range();
     return assert_summary();
 }
 

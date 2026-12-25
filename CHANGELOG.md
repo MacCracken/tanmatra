@@ -7,6 +7,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-24
+
+The rest of Rust's `bridge.rs`: the bijli, kimiya, prakash, hisab-mimamsa and falak bridges, 13 functions. They waited
+for those libraries to reach Cyrius, and all five are there now, so every Rust bridge is ported. The toolchain moves
+from Cyrius 6.7.18 to 6.7.24, and prakash from 2.15.2 to 2.16.0. Five of 2.1's accessors now check their index
+(*Fixed*); no other 2.1 function's code changes and no golden value moves, but some results move by a few ulp with the
+toolchain and prakash (*Changed*). The corpus grows by 2,672 rows to 217,975, all within their class on x86_64 ELF, PE
+and aarch64.
+
+### Added
+- **The science bridges**, in `src/bridge.cyr`, with Rust's names. They are in both bundles, take plain values, and add
+  no dependency.
+  - **bijli:** `energy_to_wavelength_nm` and `nuclear_charge_field`.
+  - **kimiya:** `atomic_number_to_valence`, `neutron_count`, `mass_to_binding_deficit_mev` and
+    `half_life_to_decay_constant`.
+  - **prakash:** `transitions_to_wavelengths` and `nuclear_spin_to_hyperfine_scale`. Rust's first returns a `Vec`. Here
+    it is `transitions_to_wavelengths(energies_ev, count, nm_out, cap)`, which fills a caller array and returns the
+    count, as the port's other lists do.
+  - **hisab-mimamsa:** `gravitational_time_dilation` and `gravitational_time_offset_s`.
+  - **falak:** `tai_seconds_to_jd_tt`, `jd_tt_to_tai_seconds` and `tai_seconds_to_mjd_tt`.
+  - An argument outside Rust's integer type gives NaN from an f64 function, −1 from `neutron_count` and 0 from
+    `atomic_number_to_valence`.
+  - **Verified.** All 2,672 new `bridge.tsv` golden rows are 0 ulp on x86_64 ELF, PE and aarch64, on the first
+    comparison. `validate.py` recomputes every one in Python, and counts the valence electrons a second way.
+  - `tests/bridge.tcyr` ports their 23 Rust tests. It also checks them against published values: hc/e from the SI's exact
+    constants, CODATA 2022's atomic unit of electric field, AME2020's binding energies of ⁴He and ⁵⁶Fe, the periodic
+    table's groups, and the GPS factory clock offset of IS-GPS-200 (7,571 assertions, was 3,854).
+  - Benches `bridge/valence_118`, 1.8× Rust's `Instant` time, and `bridge/transitions_to_wavelengths_1000`, 2.0×.
+- **Rust-test ledger:** 455 ported, 1 partial, 28 n/a, 14 deferred (was 432 / 37). The deferred ones are soorat's
+  7 and the 7 serde tests of the exchange types. **Surface parity:** the bridge has 31 of 31 items, so 285 of 285 in
+  all.
+
+### Changed
+- **Cyrius 6.7.24** (was 6.7.18), whose stdlib bundles ganita 1.5.1 (was 1.2.15). Compared with 2.1.0:
+  - On x86_64 ELF and PE, every function's ulp counts against the golden rows are unchanged, except `line_to_rgb`'s
+    (below) and the `pow` row's under *Fixed*.
+  - **aarch64 results that go through exp can move by a few ulp.** Cyrius 6.7.21 replaced its aarch64 `f64_exp` with a
+    more accurate algorithm, which is no longer the one Rust's libm uses. `radial_wavefunction` (≤ 2 ulp from Rust),
+    `radial_probability_density` (≤ 7), `bateman_chain` (≤ 9) and `lines_to_spd` (≤ 2) matched Rust
+    bit for bit there on every golden row, and now differ from it about as they do on x86_64. Every row stays inside the
+    bound set before its first comparison.
+  - None of 2.1.0's 26 benches got slower on x86_64, and the fastest batch of each takes 16–50% less time
+    (`docs/benchmarks-rust-v-cyrius.md`).
+  - The vendored `lib/` follows the new stdlib: `alloc_scope.cyr` and `cpuid.cyr` are new, and the `unicode/` tables,
+    which nothing here uses, are gone.
+- **The optics profile pins prakash 2.16.0** (was 2.15.2); move your own `[deps.prakash]` tag with it. prakash now rounds
+  each `line_to_rgb` channel correctly, so 146 of the 2,490 golden channel values differ from Rust's by 1 ulp (140) or
+  2 (6). Checked in exact rational arithmetic, Rust's are the ones that are off.
+- **The chrono recipe holds from 1958 on.** `lib/chrono.cyr` got every date before 1970 wrong until Cyrius 6.7.21. The
+  header of `src/bridge.cyr` drops the "from 1970 on" caveat, and `tests/bridge.tcyr` drives the recipe for every month
+  1958–2035 (was 1972–2035). It also shows the one thing to watch: before 1970, `dt_epoch_secs` of a datetime with a
+  fraction of a second gives the second after it.
+- **CI and the release workflow download the Cyrius installer to a file and then run it.** A failed download now fails
+  the step; piped into `sh`, it didn't.
+- **The roadmap** moves atomic structure to 2.3.0 and simulation support to 2.4.0. soorat is in Cyrius, so nothing outside
+  tanmatra blocks its integration; its form still needs a decision.
+- **SECURITY.md and the threat model** described the Rust crate: serde, `thiserror`, `tracing` and `forbid(unsafe_code)`.
+  They describe the Cyrius library now. The threat model lists the functions whose running time only the caller can
+  bound, the two structs whose fields are trusted, and what happens when memory runs out: the three functions that
+  return a `Str` then crash, exit or return 0. CLAUDE.md's cleanliness check names the files `fmt`, `lint` and `vet`
+  need.
+
+### Fixed
+- **Five accessors read outside their tables when the index was out of range:** `known_isotope(k)`,
+  `superallowed_ft_value(k)`, `TmNucleosynthesisPathway.step(k)`, `TmNuclearReaction.product(k)` and `.lepton(k)`. A small
+  overrun returned a neighbour's data as if it were an answer (step 7 of the s-process, which has steps 0–6, was the
+  r-process's first), and a large one crashed. They now check the index, as tanmatra's other accessors do, and answer
+  one outside the range with no nucleus (0), an empty name or reaction, −1 for a decay mode or a lepton, and 0
+  elsewhere. In-range answers are the same. Tests now cover every accessor that takes an index.
+- **No golden row is an accepted divergence any more.** ganita 1.3.0 fixed `pow(−1, y)` for |y| > 2⁶⁴, so
+  `libm::pow(-1.0, DBL_MAX)` matches Rust and [ADR 0007](docs/adr/0007-accept-ganita-pow-minus-one-divergence.md) is
+  superseded. tanmatra never takes a negative base.
+- **The parity harness's per-function tables were half the size of its limit:** 96 entries for a limit of 192. A golden
+  module with more than 96 functions would have written past them. None has that many.
+
 ## [2.1.0] — 2026-12-08
 
 The kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext`. bhava's Cyrius port is under way, and its

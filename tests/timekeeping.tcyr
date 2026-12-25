@@ -3,8 +3,9 @@
 # serde tests serde_roundtrip_frequency_standard, serde_roundtrip_time_scale,
 # serde_roundtrip_atomic_instant and atomic_instant_serde_normalizes; and
 # quality_factors_reasonable, whose every assert is on FrequencyStandard::quality_factor
-# (deprecated in 1.3.0), so no part of it is left to port. The golden corpus separately checks
-# every function against the oracle on the M5 grid, in its tolerance class (tests/parity.tcyr).
+# (deprecated in 1.3.0), so no part of it is left to port. One more test is Cyrius-only: an index
+# outside the frequency standards. The golden corpus separately checks every function against the
+# oracle on the M5 grid, in its tolerance class (tests/parity.tcyr).
 
 include "tests/ulp.cyr"
 include "src/error.cyr"
@@ -620,6 +621,16 @@ fn _t_atomic_instant_tt_gps_consistent() {
     assert(near(tt - gps, 51.184, 0.0000000001), "TT - GPS = 51.184 s");
 }
 
+# Cyrius-only: a Rust slice panics on an index past its end; the accessor answers -1.
+fn _t_standard_index_out_of_range() {
+    test_group("standard_index_out_of_range");
+    var cnt = all_frequency_standard_count();
+    assert_eq(all_frequency_standard(cnt - 1), cnt - 1, "the last standard is in range");
+    assert_eq(all_frequency_standard(cnt), 0 - 1, "one past the last standard");
+    assert_eq(all_frequency_standard(0 - 1), 0 - 1, "standard -1");
+    assert_eq(all_frequency_standard(100000000), 0 - 1, "standard 100000000");
+}
+
 # Runs every test and returns the failure count.
 fn main(): i64 {
     _t_cesium_frequency_exact();
@@ -691,6 +702,7 @@ fn main(): i64 {
     _t_cesium_defines_si_second();
     _t_gps_epoch_leap_seconds_consistent();
     _t_atomic_instant_tt_gps_consistent();
+    _t_standard_index_out_of_range();
     return assert_summary();
 }
 

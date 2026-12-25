@@ -4,8 +4,9 @@
 # serde_roundtrip_nuclear_moments and serde_roundtrip_superallowed_decay; and the
 # corrected_ft_value half of corrected_ft_value_returns_average (deprecated in 1.3.0). That
 # test's other assert, on superallowed_average_ft, is ported as
-# _t_corrected_ft_value_returns_average_superallowed_part. The golden corpus separately
-# checks every function bit for bit on the M2 grid (tests/parity.tcyr).
+# _t_corrected_ft_value_returns_average_superallowed_part. One more test is Cyrius-only: an index
+# outside the superallowed and shell-level tables. The golden corpus separately checks every
+# function bit for bit on the M2 grid (tests/parity.tcyr).
 
 include "tests/ulp.cyr"
 include "src/error.cyr"
@@ -608,6 +609,40 @@ fn _t_corrected_ft_value_returns_average_superallowed_part() {
     assert(u == 1.85, "uncertainty 1.85 s");
 }
 
+# superallowed_ft_value(k) for a k outside its table: every field 0.
+fn _bad_transition(k) {
+    var d: TmSuperallowedDecay = superallowed_ft_value(k);
+    assert_eq(d.parent, 0, "no parent");
+    assert_eq(d.daughter, 0, "no daughter");
+    var ft: f64 = d.ft_seconds;
+    assert(ft == 0.0, "ft 0");
+}
+
+# shell_model_level(k) for a k outside its table: every field 0.
+fn _bad_level(k) {
+    var lv: TmShellLevel = shell_model_level(k);
+    assert_eq(lv.n_shell, 0, "n 0");
+    assert_eq(lv.l, 0, "l 0");
+    assert_eq(lv.two_j, 0, "2j 0");
+}
+
+# Cyrius-only: a Rust Vec or slice panics on an index past its end; the accessors answer it.
+fn _t_index_out_of_range() {
+    test_group("index_out_of_range");
+    var cnt = superallowed_ft_value_count();
+    var last: TmSuperallowedDecay = superallowed_ft_value(cnt - 1);
+    assert(last.parent != 0, "the last transition is in range");
+    _bad_transition(cnt);
+    _bad_transition(0 - 1);
+    _bad_transition(100000000);
+    var levels = shell_model_level_count();
+    var top: TmShellLevel = shell_model_level(levels - 1);
+    assert(top.n_shell != 0, "the last level is in range");
+    _bad_level(levels);
+    _bad_level(0 - 1);
+    _bad_level(100000000);
+}
+
 # Runs every test and returns the failure count.
 fn main(): i64 {
     _t_fe56_binding_energy_per_nucleon();
@@ -669,6 +704,7 @@ fn main(): i64 {
     _t_odd_odd_spin_is_integer();
     _t_spin_parity_reference_nuclei();
     _t_spin_zero_or_half_has_no_quadrupole();
+    _t_index_out_of_range();
     return assert_summary();
 }
 

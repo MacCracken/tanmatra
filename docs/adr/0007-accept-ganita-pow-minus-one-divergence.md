@@ -1,6 +1,8 @@
 # 0007 — Accept ganita's pow(−1, |y| > 2^64) divergence until ganita fixes it
 
-**Status**: Accepted (temporary; superseded when ganita ships the fix)
+**Status**: Superseded (2026-12-24). ganita 1.3.0 has the fix, and tanmatra 2.2.0 pins Cyrius 6.7.24, whose stdlib
+bundles ganita 1.5.1. The row matches Rust again, `_par_accepted` in `tests/parity.tcyr` lists nothing, and no ADR
+accepts a divergence. The rest of this page is the record of the decision.
 **Date**: 2026-11-08
 
 ## Context
@@ -15,7 +17,7 @@ function tanmatra calls (port plan §2 step 8). One row diverges beyond any tole
 Every finite |y| > 2^64 is an even integer, so the exact answer is 1. ganita's negative-base branch
 calls its fdlibm core with |x| = 1, and that core lacks fdlibm's |x| == 1 guard. The defect is
 filed upstream with a self-proving repro:
-`ganita/docs/development/issues/2026-11-08-pow-minus-one-huge-even-exponent.md`. The repro exits
+`ganita/docs/development/issues/archived/2026-11-08-pow-minus-one-huge-even-exponent.md`. The repro exits
 12, the number of wrong rows, on 1.2.15.
 
 tanmatra itself is unaffected. Its three `pow` call sites all have positive bases:

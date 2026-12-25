@@ -17,7 +17,7 @@ check = "--check" in sys.argv[2:]
 out_path = root / "docs/development/rust-test-ledger.md"
 
 # Rust file -> the Cyrius test file its tests are ported into (None: nothing is ported), or a
-# tuple of files when the port splits it (bridge.rs: the chrono bridge and the clock).
+# tuple of files when the port splits it (bridge.rs: the bridges and the clock).
 FILES = {
     "src/particle.rs": "tests/particle.tcyr",
     "src/relativity.rs": "tests/relativity.tcyr",
@@ -41,18 +41,14 @@ DOC_TESTS = {
 }
 
 SERDE = "n/a: serde round-trip. JSON is carried only for the exchange types (port plan §1, M7)"
-EXCHANGE = ("deferred: JSON for an exchange type, which M7 adds when a consumer needs it; no Cyrius "
-            "consumer exists yet (port plan M7)")
-BRIDGE = ("deferred: the bridges to bijli, kimiya, hisab-mimamsa and falak, and the prakash-labelled helpers, "
-          "wait on their consumers being in Cyrius (port plan §1, *Deferred until the consumers exist*). The chrono "
-          "bridge (2.0.1) and the kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext` (2.1.0), are "
-          "ported")
+EXCHANGE = ("deferred: JSON for an exchange type, which is added when a consumer needs it; no Cyrius "
+            "consumer exchanges one yet (port plan M7)")
 CLOCK_SERDE = ("n/a: serde round-trip. `SimulationClock` and `TimeContext` are not exchange types (ADR 0008): "
                "the serde form is documented and every field is public, so a consumer writes its own codec")
-SOORAT = "deferred: the soorat integration waits on soorat (port plan §1)"
+SOORAT = ("deferred: the soorat integration. soorat is in Cyrius since its 2.0.0, but the module's form there is "
+          "undecided (roadmap, *soorat integration*)")
 
-# (Rust file, test) -> why it has no port. Bridge and soorat tests are covered by file below
-# (for bridge.rs, the tests it has not ported).
+# (Rust file, test) -> why it has no port. The soorat tests are covered by file below.
 REASONS = {
     ("src/particle.rs", "serde_roundtrip_quark"): SERDE,
     ("src/particle.rs", "serde_roundtrip_lepton"): SERDE,
@@ -96,8 +92,8 @@ REASONS = {
     ("src/bridge.rs", "serde_roundtrip_time_context"): CLOCK_SERDE,
     ("src/bridge.rs", "serde_roundtrip_time_context_paused"): CLOCK_SERDE,
 }
-# Rust file -> the reason for each of its tests that is not ported (the whole file, for soorat).
-WHOLE_FILE = {"src/bridge.rs": BRIDGE, "src/integration/soorat.rs": SOORAT}
+# Rust file -> the reason for each of its tests that is not ported.
+WHOLE_FILE = {"src/integration/soorat.rs": SOORAT}
 
 
 def rust_tests(rel):

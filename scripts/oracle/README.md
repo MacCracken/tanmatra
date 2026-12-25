@@ -49,7 +49,7 @@ python3 -I scripts/oracle/probe_tables.py .                                     
 | `reaction` | M4 | 7,965 | `src/m_reaction.rs` | `src/reaction_data.cyr` (`src/t_reaction.rs`: the presets, thermal cross sections, yields and pathways through the API; the resonance integrals and scattering's ζ(3) extracted and proven) |
 | `scattering` | M4 | 10,704 | `src/m_scattering.rs` | — (its ζ(3) is in `reaction_data.cyr`) |
 | `optics` | M6 | 1,039 | `src/m_optics.rs` (the oracle's `optics` feature, against the Rust prakash 1.2.0) | `src/optics_data.cyr` (`src/t_optics.rs`: the Balmer intensities through the API, their upper levels proven) |
-| `bridge` | 2.0.1 (port plan §6); 2.1.0 | 30,307 | `src/m_bridge.rs`: the chrono bridge (2.0.1) and `SimulationClock` and `TimeContext` (2.1.0, ADR 0008). The clock's private fields are read from its `Debug` rendering and proven against its API. The other bridges wait on their consumers | — (no tables: the chrono bridge wraps `leap_seconds_at`, and the clock reads none) |
+| `bridge` | 2.0.1 (port plan §6); 2.1.0; 2.2.0 | 32,979 | `src/m_bridge.rs`: the chrono bridge (2.0.1), `SimulationClock` and `TimeContext` (2.1.0, ADR 0008), and the bijli, kimiya, prakash, hisab-mimamsa and falak bridges (2.2.0). The clock's private fields are read from its `Debug` rendering and proven against its API | — (no tables of their own: the bridges use the constants, `electron_configuration` and `leap_seconds_at`, and the clock reads none) |
 
 ## Format 1
 

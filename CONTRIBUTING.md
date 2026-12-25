@@ -15,9 +15,9 @@ Thank you for your interest in contributing to tanmatra.
 - The Cyrius toolchain at the version pinned in `cyrius.cyml` (`[package].cyrius`)
 - Rust stable (MSRV 1.89), only to run the frozen oracle in `rust-old/` and the generators in `scripts/oracle/`
 
-tanmatra is being ported from Rust to Cyrius. The plan of record is
-[`docs/development/tanmatra-port-plan.md`](docs/development/tanmatra-port-plan.md).
-`rust-old/` is the parity oracle: never edit it.
+tanmatra 2.0.0 was ported from Rust to Cyrius. The [port plan](docs/development/tanmatra-port-plan.md) records the
+decisions, and the [roadmap](docs/development/roadmap.md) lists what is left. `rust-old/` is the parity oracle: never
+edit it.
 
 ## Cleanliness Check
 
@@ -38,7 +38,7 @@ cyrius audit
 
 - Public enums have explicit, append-only numeric values; never renumber them
 - `#must_use` on all pure functions
-- No aborts in library code: no `+?` / `-?` / `*?`, `assert_fatal` or `result_unwrap` in `src/`
+- No aborts in library code: no `+?` / `-?` / `*?`, `assert_fatal` or `result_unwrap` in `src/`. The threat model (*Abort Sites*) says what happens when memory runs out
 - f64 hygiene: bind call results to `: f64` locals; no hex in a `const`; `-x`, never `(0 - x)`, on an f64
 - All physics values must use CODATA 2022 / NIST / PDG / NNDC data. Tables are generated, never typed by hand
 - Feature-gate optional modules (`[features]` + `[lib.<profile>]`)

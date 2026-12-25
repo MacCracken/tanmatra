@@ -26,22 +26,23 @@ fn _tm_i32_ok(x): i64 { return (x >= (0 - 2147483648)) & (x <= 2147483647); }
 
 # ── OrbitalType ─────────────────────────────────────────────────────────────────────
 
-# The angular momentum quantum number l. Mirrors `OrbitalType::l`.
+# The angular momentum quantum number l; -1 when o is not a TmOrbitalType. Mirrors `OrbitalType::l`.
 #must_use
 fn orbital_type_l(o): i64 {
     if (_tm_in_range(o, TM_ORBITAL_TYPE_COUNT) != 1) { return 0 - 1; }
     return TM_ORBITAL_TYPE_L[o];
 }
 
-# The subshell capacity 2(2l + 1). Mirrors `OrbitalType::max_electrons`.
+# The subshell capacity 2(2l + 1); -1 when o is not a TmOrbitalType. Mirrors
+# `OrbitalType::max_electrons`.
 #must_use
 fn orbital_type_max_electrons(o): i64 {
     if (_tm_in_range(o, TM_ORBITAL_TYPE_COUNT) != 1) { return 0 - 1; }
     return TM_ORBITAL_TYPE_MAX_ELECTRONS[o];
 }
 
-# The letter symbol as an ASCII code ('s' is 115). Mirrors `OrbitalType::symbol`, which
-# returns a char.
+# The letter symbol as an ASCII code ('s' is 115); -1 when o is not a TmOrbitalType. Mirrors
+# `OrbitalType::symbol`, which returns a char.
 #must_use
 fn orbital_type_symbol(o): i64 {
     if (_tm_in_range(o, TM_ORBITAL_TYPE_COUNT) != 1) { return 0 - 1; }

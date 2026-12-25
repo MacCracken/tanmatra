@@ -3,9 +3,8 @@
 # (port of rust-old/src/nucleus.rs; the shell model is in shell_model.cyr).
 #
 # A Nucleus is a packed word, z | (a << 32): the bytes of Rust's struct { z: u32, a: u32 }.
-# A small struct can't round-trip through a value-form Result (a cyrius defect, filed as
-# 2026-11-08-small-struct-result-payload-read-as-address), and a word can. Build one with
-# nucleus_new (validated, a Result) or a preset.
+# Cyrius refuses a struct value as a value-form Result's payload, and a word rides one. Build one
+# with nucleus_new (validated, a Result) or a preset.
 #
 # Every formula keeps Rust's operation order, with cbrt and sqrt correctly rounded on both
 # sides, so the golden rows are class B (bit-identical expected). atomic_mass_amu goes
@@ -351,13 +350,19 @@ impl TmSuperallowedDecay {
 #must_use
 fn superallowed_ft_value_count(): i64 { return TM_SUPERALLOWED_COUNT; }
 
-# The k-th tabulated superallowed transition, in Hardy & Towner's order; k must be in range.
+# The k-th tabulated superallowed transition, in Hardy & Towner's order; all fields 0 when k is
+# out of range.
 #must_use
 fn superallowed_ft_value(k): TmSuperallowedDecay {
     var d: TmSuperallowedDecay;
-    d.parent = _tm_nuc(TM_SUPERALLOWED_PARENT_Z[k], TM_SUPERALLOWED_PARENT_A[k]);
-    d.daughter = _tm_nuc(TM_SUPERALLOWED_DAUGHTER_Z[k], TM_SUPERALLOWED_DAUGHTER_A[k]);
-    d.ft_seconds = TM_SUPERALLOWED_FT_SECONDS[k];
+    d.parent = 0;
+    d.daughter = 0;
+    d.ft_seconds = 0.0;
+    if (k >= 0 && k < TM_SUPERALLOWED_COUNT) {
+        d.parent = _tm_nuc(TM_SUPERALLOWED_PARENT_Z[k], TM_SUPERALLOWED_PARENT_A[k]);
+        d.daughter = _tm_nuc(TM_SUPERALLOWED_DAUGHTER_Z[k], TM_SUPERALLOWED_DAUGHTER_A[k]);
+        d.ft_seconds = TM_SUPERALLOWED_FT_SECONDS[k];
+    }
     return d;
 }
 

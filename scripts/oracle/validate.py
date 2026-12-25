@@ -16,6 +16,10 @@
    operation order, set_multiplier / pause / resume, from_simulation_clock, and the accessors by
    variant. All bit-identical (any NaN matches any NaN), with a field its variant lacks +0.0.
    Every function and both kinds of row are present.
+8. bridge.tsv, the bijli, kimiya, prakash, hisab-mimamsa and falak bridges (2.2.0): the float rows
+   recomputed in Python with Rust's operation order are bit-identical. The valence electrons are
+   counted a second way, from the subshells of atomic.tsv's configurations that the preceding noble
+   gas doesn't have, and the neutron counts as max(A - Z, 0). Every function has rows.
 """
 import math, re, struct, sys
 from pathlib import Path
@@ -283,5 +287,74 @@ names += ["TimeContext::" + m for m in ("real_time", "from_simulation_clock", "t
 for name in names:
     check(seen.get(name, 0) > 0, f"bridge.tsv has no {name} rows")
 print("clock rows checked:", sum(seen.values()), "over", len(seen), "functions")
+
+# 8. bridge.tsv: the science bridges
+HC = lits["HC_EV_NM"]; KE = lits["COULOMB_K_SI"]; QE = lits["ELEMENTARY_CHARGE"]
+MH = lits["HYDROGEN_ATOM_MASS_U"]; MN = lits["NEUTRON_MASS_U"]; AMU = lits["AMU_MEV"]
+GM = lits["GM_EARTH"]
+LG = float(re.search(r"pub const LG_RATE: f64 = ([^;]+);",
+                     (root / "rust-old/src/timekeeping.rs").read_text()).group(1).replace("_", ""))
+JD0 = 2436204.5003725
+def div(a, b):
+    """IEEE a / b: Python raises where IEEE gives an infinity or NaN."""
+    if b != 0.0: return a / b
+    if a == 0.0 or math.isnan(a): return math.nan
+    return math.copysign(math.inf, a) * math.copysign(1.0, b)
+def dilation(r, v):
+    c2 = C * C
+    grav = LG - div(GM, c2 * r)
+    vel = v * v / (2.0 * c2)
+    return (grav - vel) * 86400.0 * 1e6 / (86400.0 * 1e6)
+def deficit(z, a, u):
+    return (float(z) * MH + float(max(a - z, 0)) * MN - u) * AMU
+CONFIG = {}
+for fn, cls, ins, outs in rows("atomic"):
+    if fn == "electron_configuration" and outs[0][0] == "v":
+        CONFIG[ins[0][1]] = [(outs[1 + 3 * j][1], outs[2 + 3 * j][1].split(".")[1], outs[3 + 3 * j][1])
+                             for j in range(int(outs[0][1]))]
+NOBLE = (2, 10, 18, 36, 54, 86)
+def valence(z):
+    if z not in CONFIG: return 0
+    below = [g for g in NOBLE if g < z]
+    core = {(n_, o) for n_, o, _ in CONFIG[below[-1]]} if below else set()
+    return sum(e for n_, o, e in CONFIG[z] if (n_, o) not in core and not (o in "DF" and e == MAX[o]))
+def wavelengths(a):
+    es = a[1:]
+    check(a[0] == len(es), f"transitions_to_wavelengths: {a[0]} energies, {len(es)} given")
+    out = [HC / e for e in es if e > 0.0]
+    return [len(out)] + out
+science = {
+    "energy_to_wavelength_nm": lambda a: [0.0 if a[0] <= 0.0 else HC / a[0]],
+    "nuclear_charge_field": lambda a: [0.0 if a[1] <= 0.0 else div(KE * float(a[0]) * QE, a[1] * a[1])],
+    "atomic_number_to_valence": lambda a: [valence(a[0])],
+    "neutron_count": lambda a: [max(a[1] - a[0], 0)],
+    "mass_to_binding_deficit_mev": lambda a: [deficit(*a)],
+    "half_life_to_decay_constant": lambda a: [0.0 if a[0] <= 0.0 else math.log(2.0) / a[0]],
+    "transitions_to_wavelengths": wavelengths,
+    "nuclear_spin_to_hyperfine_scale": lambda a: [0.0 if a[0] <= 0.0 else a[0] + 0.5],
+    "gravitational_time_dilation": lambda a: [dilation(*a)],
+    "gravitational_time_offset_s": lambda a: [dilation(a[0], a[1]) * a[2]],
+    "tai_seconds_to_jd_tt": lambda a: [JD0 + a[0] / 86400.0],
+    "jd_tt_to_tai_seconds": lambda a: [(a[0] - JD0) * 86400.0],
+    "tai_seconds_to_mjd_tt": lambda a: [(JD0 + a[0] / 86400.0) - 2400000.5],
+}
+INTEGER = {"atomic_number_to_valence", "neutron_count"}
+seen = {}
+for fn, cls, ins, outs in rows("bridge"):
+    if fn not in science:
+        continue
+    seen[fn] = seen.get(fn, 0) + 1
+    check(cls == ("A" if fn in INTEGER else "B"), f"{fn}: class {cls}")
+    args = [int(t[1]) if t[0] in "iv" else t[1] for t in ins]
+    got = science[fn](args)
+    ok = len(got) == len(outs) and all(
+        (int(o[1]) == g) if o[0] in "iv" else same(g, o[2]) for g, o in zip(got, outs))
+    check(ok, f"{fn}{tuple(args)} -> {got} vs {[o[1] for o in outs]}")
+for name in science:
+    check(seen.get(name, 0) > 0, f"bridge.tsv has no {name} rows")
+known = set(science) | set(names) | {"utc_date_to_tai_offset", "tai_to_utc_seconds", "utc_to_tai_seconds"}
+others = {fn for fn, _, _, _ in rows("bridge")} - known
+check(not others, f"bridge.tsv has rows no section checks: {sorted(others)}")
+print("science bridge rows recomputed:", sum(seen.values()), "over", len(seen), "functions")
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

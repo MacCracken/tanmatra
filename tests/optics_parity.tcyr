@@ -1,10 +1,11 @@
 # optics_parity.tcyr — replays tests/golden/optics.tsv against the optics profile.
 #
-# The optics module needs prakash 2.15.2, vendored by `cyrius deps --features optics`, so it has
+# The optics module needs prakash 2.16.0, vendored by `cyrius deps --features optics`, so it has
 # its own harness: tests/parity.tcyr replays every other module. The machinery, and the row
 # outcomes, are tests/parity_core.cyr's. The golden rows come from the Rust oracle with the Rust
-# prakash 1.2.0; the port runs against the Cyrius prakash 2.15.2. Like every test file, this one
-# compiles warning-free: 2.15.2 fixed the three bundle warnings 2.15.1 carried.
+# prakash 1.2.0; the port runs against the Cyrius prakash 2.16.0, which rounds each colour channel
+# correctly where Rust's formula rounds at every step. So line_to_rgb is 1 or 2 ulp off Rust in 146
+# of its 2,490 channel values (docs/development/port-parity.md, M6).
 
 include "tests/ulp.cyr"
 include "src/error.cyr"

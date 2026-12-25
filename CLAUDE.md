@@ -14,8 +14,8 @@
 - **License**: GPL-3.0-only
 - **Language**: Cyrius. The toolchain is pinned in `cyrius.cyml` `[package].cyrius`
 - **Version**: `VERSION` at the project root is the source of truth. Don't inline the number here
-- **Rust oracle**: tanmatra 1.3.0, frozen at `rust-old/`. It stays the parity reference until the deferred bridges
-  and integrations are ported or dropped (port plan §6)
+- **Rust oracle**: tanmatra 1.3.0, frozen at `rust-old/`. It stays the parity reference until everything deferred is
+  ported or dropped (port plan §6, roadmap)
 - **Plan of record**: [`docs/development/tanmatra-port-plan.md`](docs/development/tanmatra-port-plan.md)
 - **Standards**: [First-Party Standards](https://github.com/MacCracken/agnosticos/blob/main/docs/development/applications/first-party-standards.md) · [First-Party Documentation](https://github.com/MacCracken/agnosticos/blob/main/docs/development/applications/first-party-documentation.md)
 
@@ -61,9 +61,9 @@ python3 -I scripts/oracle/probe_tables.py .                     # generated .cyr
 ### Cleanliness check
 
 ```sh
-cyrius fmt --check
-cyrius lint
-cyrius vet
+cyrius fmt --check src/*.cyr tests/*.cyr tests/*.tcyr tests/*.bcyr
+cyrius lint src/*.cyr tests/*.cyr tests/*.tcyr tests/*.bcyr
+cyrius vet src/optics.cyr    # the one library file with an include
 cyrius build src/main.cyr build/tanmatra
 cyrius test                 # must be warning-free, not just passing
 cyrius test --bounds
@@ -113,7 +113,7 @@ compiles that `test` and `build` drive, never from `cyrius lint`. Each one is a 
 - **Feature-gate optional modules** with `[features]` plus a `[lib.<profile>]` bundle.
 - **No aborts in library code.** `src/` never uses `+?`, `-?` or `*?` (they exit the
   process), `assert_fatal` or `result_unwrap`. Errors return a value-form `Result` or an
-  `err_out` code.
+  `err_out` code. The threat model (*Abort Sites*) says what happens when memory runs out.
 - **f64 hygiene.**
   - Bind every call result to a `: f64` local before using it in an operator.
   - Never put hex in a `const`: it is an integer.

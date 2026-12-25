@@ -1,8 +1,9 @@
 # decay.tcyr — the reference-value tests of rust-old/src/decay.rs, ported one for one
 # (each test_group is the Rust test's name). Not carried over (port plan §1): the three serde
 # round-trip tests serde_roundtrip_decay_mode, serde_roundtrip_isotope and
-# serde_roundtrip_isomeric_transition. The golden corpus separately checks every function bit
-# for bit on the M2 grid (tests/parity.tcyr).
+# serde_roundtrip_isomeric_transition. One more test is Cyrius-only: an index outside the isotope
+# table. The golden corpus separately checks every function bit for bit on the M2 grid
+# (tests/parity.tcyr).
 
 include "tests/ulp.cyr"
 include "src/error.cyr"
@@ -427,6 +428,30 @@ fn _t_bateman_empty_chain() {
     assert_eq(cnt, 0, "empty chain gives no populations");
 }
 
+# known_isotope(k) for a k outside the table: no nucleus, an empty name, no decay mode.
+fn _bad_isotope(k) {
+    var iso: TmIsotope = known_isotope(k);
+    assert_eq(iso.nucleus, 0, "no nucleus");
+    assert_eq(streq(iso.name, ""), 1, "empty name");
+    var hl: f64 = iso.half_life_seconds;
+    assert(hl == 0.0, "half-life 0");
+    assert_eq(iso.primary_decay, 0 - 1, "no decay mode");
+    assert_eq(iso.is_isomer, 0, "not an isomer");
+    var ex: f64 = iso.excitation_energy_kev;
+    assert(ex == 0.0, "excitation energy 0");
+}
+
+# Cyrius-only: a Rust Vec panics on an index past its end; the accessor answers it.
+fn _t_isotope_index_out_of_range() {
+    test_group("isotope_index_out_of_range");
+    var cnt = known_isotope_count();
+    var last: TmIsotope = known_isotope(cnt - 1);
+    assert(last.nucleus != 0, "the last isotope is in range");
+    _bad_isotope(cnt);
+    _bad_isotope(0 - 1);
+    _bad_isotope(100000000);
+}
+
 # Runs every test and returns the failure count.
 fn main(): i64 {
     _t_c14_half_life();
@@ -453,6 +478,7 @@ fn main(): i64 {
     _t_decay_chain_stops_after_isomeric_transition();
     _t_bi212_follows_beta_branch();
     _t_bateman_empty_chain();
+    _t_isotope_index_out_of_range();
     return assert_summary();
 }
 

@@ -1,6 +1,7 @@
-//! `bridge.tsv` — the grid for `tanmatra::bridge`'s chrono bridge (port plan §6, the first
-//! bridge release, 2.0.1) and its `SimulationClock` and `TimeContext` (2.1.0, ADR 0008). The
-//! rest of `bridge.rs` waits on its consumers and has no rows yet.
+//! `bridge.tsv` — the grid for `tanmatra::bridge`: the chrono bridge (port plan §6, the first
+//! bridge release, 2.0.1), `SimulationClock` and `TimeContext` (2.1.0, ADR 0008), and the
+//! bijli, kimiya, prakash, hisab-mimamsa and falak bridges (2.2.0). That is all of `bridge.rs`
+//! except its `tai_to_tt`, which only calls timekeeping's, whose rows are in timekeeping.tsv.
 //!
 //! - **`utc_date_to_tai_offset`** (class A): years 1955–2035 × months 0–13, as M5's leap
 //!   lookups, plus the i32 and u8 edges (`i32::MIN`, `i32::MAX`, year 0, month 255).
@@ -21,6 +22,13 @@
 //!   (`e:TimeContext.RealTime`) and the union of the variants' fields in first-declaration order
 //!   (`tai_seconds`, `sim_elapsed_s`, `multiplier`), a field its variant lacks as +0.0. That is
 //!   the Cyrius `TmTimeContext`'s canonical layout.
+//! - **The science bridges** (2.2.0): class B (a few flops) except the two integer functions,
+//!   `atomic_number_to_valence` over every u8 and `neutron_count` over the u32 edges and a
+//!   seeded sweep (A). The float grids hold the specials, each branch point on both sides, the
+//!   Rust tests' inputs, physical values (every isotope's half-life, the orbits of real
+//!   satellites, the 2000.0 epoch) and seeded sweeps wide enough to overflow and underflow.
+//!   `transitions_to_wavelengths` is `v:<len>` and its energies in, `v:<len>` and its
+//!   wavelengths out.
 
 use crate::grids::{Rng, specials};
 use crate::tsv::{Class, Module, Tok, b, f, i};
@@ -131,6 +139,7 @@ pub fn emit() -> Module {
         }
     }
     clock_rows(&mut m);
+    science_rows(&mut m);
     m
 }
 
@@ -441,6 +450,260 @@ fn clock_rows(m: &mut Module) {
             Class::A,
             &ins,
             &[b(c.is_real_time())],
+        );
+    }
+}
+
+// ── the bijli, kimiya, prakash, hisab-mimamsa and falak bridges (2.2.0) ─────────────────
+
+/// Energies, eV: the specials, the Rust tests' lines, 13.6 eV, 1 keV, 511 keV, and sweeps.
+fn energies() -> Vec<f64> {
+    let mut v = specials();
+    v.extend([
+        10.2,
+        12.09,
+        1.89,
+        13.598_434_599_702,
+        1_000.0,
+        510_998.950_69,
+        -10.2,
+        -f64::MIN_POSITIVE,
+        1e-306,
+        1e306,
+        tanmatra::constants::HC_EV_NM,
+    ]);
+    let mut rng = Rng::new(0x6269_6a6c_6931);
+    for _ in 0..64 {
+        v.push(rng.log_uniform(-3.0, 7.0));
+    }
+    for _ in 0..64 {
+        v.push(rng.signed_log_uniform(-307.0, 307.0));
+    }
+    v
+}
+
+fn wavelengths_row(m: &mut Module, energies: &[f64]) {
+    let mut ins = vec![Tok::V(energies.len())];
+    ins.extend(energies.iter().map(|&x| f(x)));
+    let nm = br::transitions_to_wavelengths(energies);
+    let mut out = vec![Tok::V(nm.len())];
+    out.extend(nm.iter().map(|&x| f(x)));
+    m.row("transitions_to_wavelengths", Class::B, &ins, &out);
+}
+
+/// (Z, A) pairs: the u32 edges against each other, Z > A, and a seeded sweep.
+fn charge_mass_pairs() -> Vec<(u32, u32)> {
+    let edges = [0, 1, 2, 5, 118, 300, 0x7fff_ffff, 0x8000_0000, u32::MAX - 1, u32::MAX];
+    let mut v = vec![(6, 12), (10, 5), (2, 4), (92, 238)];
+    for z in edges {
+        for a in edges {
+            v.push((z, a));
+        }
+    }
+    let mut rng = Rng::new(0x6b69_6d69_7961);
+    for _ in 0..32 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let pair = (rng.int(0, 130) as u32, rng.int(0, 300) as u32);
+        v.push(pair);
+    }
+    v
+}
+
+/// (orbital radius m, orbital speed m/s): the ground, LEO, GPS, Galileo and GEO orbits at their
+/// circular speeds, the Rust tests' values, the specials, and a sweep.
+fn orbits() -> Vec<(f64, f64)> {
+    let gm = tanmatra::constants::GM_EARTH;
+    let mut v = vec![(26_560_000.0, 3_874.0), (6_371_000.0, 0.0), (6_378_136.6, 465.1)];
+    for a in [6_778_137.0, 26_561_750.0, 29_600_318.0, 42_164_169.0, 384_399_000.0] {
+        v.push((a, libm::sqrt(gm / a)));
+    }
+    for x in specials() {
+        v.push((x, 3_874.0));
+        v.push((26_560_000.0, x));
+    }
+    let mut rng = Rng::new(0x6869_7361_6231);
+    for _ in 0..64 {
+        let a = rng.log_uniform(6.0, 9.0);
+        v.push((a, libm::sqrt(gm / a)));
+    }
+    for _ in 0..32 {
+        v.push((rng.signed_log_uniform(-3.0, 30.0), rng.signed_log_uniform(-3.0, 9.0)));
+    }
+    v
+}
+
+/// Julian Dates: the TAI epoch, 2000.0, MJD 0, the Unix epoch, today's era, and the specials.
+fn julian_dates() -> Vec<f64> {
+    let mut v = specials();
+    v.extend([
+        2_436_204.5,
+        2_436_204.500_372_5,
+        2_451_545.0,
+        2_400_000.5,
+        2_440_587.5,
+        2_443_144.500_372_5,
+        2_461_399.25,
+    ]);
+    let mut rng = Rng::new(0x6661_6c61_6b31);
+    for _ in 0..64 {
+        v.push(rng.uniform(2_400_000.5, 2_500_000.5));
+    }
+    for _ in 0..32 {
+        v.push(rng.signed_log_uniform(-3.0, 300.0));
+    }
+    v
+}
+
+fn science_rows(m: &mut Module) {
+    // bijli
+    let es = energies();
+    for &x in &es {
+        m.row(
+            "energy_to_wavelength_nm",
+            Class::B,
+            &[f(x)],
+            &[f(br::energy_to_wavelength_nm(x))],
+        );
+    }
+    let mut rs = specials();
+    rs.extend([5.29e-11, 5.291_772_105_44e-11, 1.2e-15, 1e-10, -1e-10, 1e-170, 1e160, 1.0e-3]);
+    for z in [0, 1, 2, 6, 26, 79, 92, 118, 65_535, u32::MAX] {
+        for &r in &rs {
+            m.row(
+                "nuclear_charge_field",
+                Class::B,
+                &[i(z), f(r)],
+                &[f(br::nuclear_charge_field(z, r))],
+            );
+        }
+    }
+    let mut rng = Rng::new(0x6269_6a6c_6932);
+    for _ in 0..128 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let z = rng.int(1, 118) as u32;
+        let r = rng.log_uniform(-16.0, -6.0);
+        m.row(
+            "nuclear_charge_field",
+            Class::B,
+            &[i(z), f(r)],
+            &[f(br::nuclear_charge_field(z, r))],
+        );
+    }
+
+    // kimiya
+    for z in 0..=u8::MAX {
+        m.row(
+            "atomic_number_to_valence",
+            Class::A,
+            &[i(z)],
+            &[i(br::atomic_number_to_valence(z))],
+        );
+    }
+    let pairs = charge_mass_pairs();
+    for &(z, a) in &pairs {
+        m.row("neutron_count", Class::A, &[i(z), i(a)], &[i(br::neutron_count(z, a))]);
+    }
+    let mut masses: Vec<(u32, u32, f64)> = vec![(2, 4, 4.002_602), (2, 4, 4.002_603_254_130)];
+    for &(z, a) in &pairs {
+        masses.push((z, a, f64::from(a)));
+    }
+    for x in specials() {
+        masses.push((26, 56, x));
+    }
+    for iso in tanmatra::decay::known_isotopes() {
+        let n = iso.nucleus;
+        masses.push((n.z(), n.a(), n.atomic_mass_amu()));
+    }
+    for (z, a, u) in masses {
+        m.row(
+            "mass_to_binding_deficit_mev",
+            Class::B,
+            &[i(z), i(a), f(u)],
+            &[f(br::mass_to_binding_deficit_mev(z, a, u))],
+        );
+    }
+    let mut half_lives = energies();
+    for iso in tanmatra::decay::known_isotopes() {
+        half_lives.push(iso.half_life_seconds);
+    }
+    for t in half_lives {
+        m.row(
+            "half_life_to_decay_constant",
+            Class::B,
+            &[f(t)],
+            &[f(br::half_life_to_decay_constant(t))],
+        );
+    }
+
+    // prakash
+    wavelengths_row(m, &[]);
+    wavelengths_row(m, &[10.2, 12.09, 1.89]);
+    wavelengths_row(m, &[-1.0, 0.0, 10.2]);
+    wavelengths_row(m, &[-1.0, -0.0, f64::NAN, f64::NEG_INFINITY]);
+    wavelengths_row(m, &specials());
+    wavelengths_row(m, &es);
+    let mut rng = Rng::new(0x7072_616b_6173);
+    for len in 1..=24 {
+        let list: Vec<f64> = (0..len).map(|_| rng.uniform(-5.0, 15.0)).collect();
+        wavelengths_row(m, &list);
+    }
+    let mut spins = specials();
+    spins.extend((0..=20).map(|k| f64::from(k) / 2.0));
+    spins.extend([-0.5, 0.1, 9_007_199_254_740_992.0, 4_503_599_627_370_497.0]);
+    let mut rng = Rng::new(0x7072_616b_6174);
+    for _ in 0..32 {
+        spins.push(rng.signed_log_uniform(-3.0, 20.0));
+    }
+    for x in spins {
+        m.row(
+            "nuclear_spin_to_hyperfine_scale",
+            Class::B,
+            &[f(x)],
+            &[f(br::nuclear_spin_to_hyperfine_scale(x))],
+        );
+    }
+
+    // hisab-mimamsa
+    for (r, v) in orbits() {
+        m.row(
+            "gravitational_time_dilation",
+            Class::B,
+            &[f(r), f(v)],
+            &[f(br::gravitational_time_dilation(r, v))],
+        );
+        for d in [0.0, 1.0, 86_400.0, -86_400.0, 3.155_76e7, f64::INFINITY, f64::NAN] {
+            m.row(
+                "gravitational_time_offset_s",
+                Class::B,
+                &[f(r), f(v), f(d)],
+                &[f(br::gravitational_time_offset_s(r, v, d))],
+            );
+        }
+    }
+
+    // falak
+    let mut tai = seconds();
+    tai.extend([500_000_000.0, 1_325_419_167.816, -3.128_112e9, 86_400.0, -32.184]);
+    for t in tai {
+        m.row(
+            "tai_seconds_to_jd_tt",
+            Class::B,
+            &[f(t)],
+            &[f(br::tai_seconds_to_jd_tt(t))],
+        );
+        m.row(
+            "tai_seconds_to_mjd_tt",
+            Class::B,
+            &[f(t)],
+            &[f(br::tai_seconds_to_mjd_tt(t))],
+        );
+    }
+    for jd in julian_dates() {
+        m.row(
+            "jd_tt_to_tai_seconds",
+            Class::B,
+            &[f(jd)],
+            &[f(br::jd_tt_to_tai_seconds(jd))],
         );
     }
 }

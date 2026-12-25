@@ -2,7 +2,7 @@
 # (port of rust-old/src/optics.rs, the Rust crate's `optics` feature).
 #
 # OPTIONAL: only the [lib.optics] profile (dist/tanmatra-optics.cyr) has this module; the core
-# bundle never pulls in prakash. prakash 2.15.2 is vendored by `cyrius deps --features optics`,
+# bundle never pulls in prakash. prakash 2.16.0 is vendored by `cyrius deps --features optics`,
 # and this is the one src/ file with an include. The Storey & Hummer intensities are the
 # generated optics_data.cyr.
 #
@@ -111,7 +111,9 @@ fn hydrogen_balmer_series(out: *TmSpectralLine, cap): i64 {
 # ion of charge z to out[] (up to `cap`) and returns the count. Wavelengths are for an infinitely
 # heavy nucleus; each intensity is the total spontaneous rate Σ (2l′ + 1) A(n_upper l′ → n_lower l)
 # over the dipole-allowed (l′, l), a statistically populated upper level, normalized to the first
-# line (photon rates, no energy weighting). Mirrors the Vec `spectral_series_lines` returns.
+# line (photon rates, no energy weighting). A line from above n = 60 gets intensity 0, because
+# einstein_a_coefficient stops there. The time grows with n_lower · n_upper_max², whatever `cap`
+# is. Mirrors the Vec `spectral_series_lines` returns.
 #must_use
 fn spectral_series_lines(z, n_lower, n_upper_max, out: *TmSpectralLine, cap): i64 {
     if (_tm_u32_ok(z) != 1 || _tm_u32_ok(n_lower) != 1 || _tm_u32_ok(n_upper_max) != 1) { return 0; }

@@ -18,7 +18,8 @@ fn frequency_standard_transition_frequency_hz(fs): f64 {
     return f;
 }
 
-# Transition wavelength λ = c / f, m. Mirrors `FrequencyStandard::transition_wavelength_m`.
+# Transition wavelength λ = c / f, m; NaN when fs is not a TmFrequencyStandard. Mirrors
+# `FrequencyStandard::transition_wavelength_m`.
 #must_use
 fn frequency_standard_transition_wavelength_m(fs): f64 {
     var f: f64 = frequency_standard_transition_frequency_hz(fs);
@@ -27,7 +28,8 @@ fn frequency_standard_transition_wavelength_m(fs): f64 {
 }
 
 # Line quality factor Q = ν / Δν for an observed FWHM linewidth, Hz; 0 for a non-positive
-# linewidth. Mirrors `FrequencyStandard::quality_factor_for_linewidth`.
+# linewidth, else NaN when fs is not a TmFrequencyStandard. Mirrors
+# `FrequencyStandard::quality_factor_for_linewidth`.
 #must_use
 fn frequency_standard_quality_factor_for_linewidth(fs, linewidth_hz: f64): f64 {
     if (linewidth_hz <= 0.0) { return 0.0; }
@@ -36,8 +38,8 @@ fn frequency_standard_quality_factor_for_linewidth(fs, linewidth_hz: f64): f64 {
     return q;
 }
 
-# Fractional instability (Allan deviation) at τ = 1 s. Mirrors
-# `FrequencyStandard::fractional_stability`.
+# Fractional instability (Allan deviation) at τ = 1 s; NaN when fs is not a TmFrequencyStandard.
+# Mirrors `FrequencyStandard::fractional_stability`.
 #must_use
 fn frequency_standard_fractional_stability(fs): f64 {
     if (_tm_in_range(fs, TM_FREQUENCY_STANDARD_COUNT) != 1) { return _tm_nan(); }

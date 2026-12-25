@@ -13,11 +13,9 @@ For each ported module it lists rust-old/src/<module>.rs's public items before
 - `impl Add for Struct`              -> `fn add(` inside `impl Tm<Struct> {` (the `+` operator)
 - `pub const X` (constants.rs)       -> `const TM_X =`
 - `TanmatraError::Variant`           -> `TM_ERR_<SNAKE>` in enum TmError
-Anything else needs an entry in EXCEPTIONS with its reason. In a partly ported module (bridge), an item
-that waits on its consumer is listed in DEFERRED_ITEMS instead. Every file under rust-old/src must be in
+Anything else needs an entry in EXCEPTIONS with its reason. Every file under rust-old/src must be in
 MODULES, DEFERRED_MODULES or NOT_APPLICABLE_MODULES (the full diff, port plan M7). Exits 1 on any item
-missing, any file unaccounted, or a DEFERRED_ITEMS entry that is stale (no such Rust item) or already
-ported.
+missing or any file unaccounted.
 """
 import re, sys
 from pathlib import Path
@@ -41,25 +39,9 @@ MODULES = {
     "bridge": {"values": set(), "structs": {"SimulationClock", "TimeContext"}},
 }
 
-# The items of a partly ported module that wait on their consumers (port plan §1 and §6): module ->
-# {who they wait on: [items]}. They are counted, not checked. bridge.rs's chrono bridge (2.0.1) and its
-# kiran/joshua and bhava bridges, SimulationClock and TimeContext (2.1.0, src/clock.cyr), are ported,
-# and its jyotish bridge `tai_to_tt` only calls timekeeping's, which the flat namespace already has.
-DEFERRED_ITEMS = {
-    "bridge": {
-        "bijli": ["energy_to_wavelength_nm", "nuclear_charge_field"],
-        "kimiya": ["atomic_number_to_valence", "neutron_count", "mass_to_binding_deficit_mev",
-                   "half_life_to_decay_constant"],
-        "the prakash-labelled helpers' later bridge port": ["transitions_to_wavelengths",
-                                                             "nuclear_spin_to_hyperfine_scale"],
-        "hisab-mimamsa": ["gravitational_time_dilation", "gravitational_time_offset_s"],
-        "falak": ["tai_seconds_to_jd_tt", "jd_tt_to_tai_seconds", "tai_seconds_to_mjd_tt"],
-    },
-}
-
 # Whole Rust files the port does not carry, with why; their public items are counted, not checked.
 DEFERRED_MODULES = {
-    "integration/soorat": "deferred: waits on soorat (port plan §1)",
+    "integration/soorat": "deferred: soorat is in Cyrius, but the module's form there is undecided (roadmap)",
 }
 NOT_APPLICABLE_MODULES = {
     "lib": "n/a: module declarations and the prelude's re-exports; Cyrius has one flat namespace",
@@ -145,29 +127,16 @@ missing = 0
 for module, kinds in MODULES.items():
     found = 0
     items = rust_items(module)
-    deferred = {lab: who for who, labs in DEFERRED_ITEMS.get(module, {}).items() for lab in labs}
-    labels = {label for label, _, _ in items}
-    for lab in deferred:
-        if lab not in labels:
-            missing += 1
-            print(f"STALE    {module}: DEFERRED_ITEMS names {lab}, which is not a Rust public item")
     for label, ty, name in items:
         if label in EXCEPTIONS:
             found += 1
             continue
-        ok = has_counterpart(label, ty, name, kinds)
-        if label in deferred:
-            if ok:
-                missing += 1
-                print(f"PORTED   {module}: {label} has its Cyrius name but is listed in DEFERRED_ITEMS")
-            continue
-        if ok:
+        if has_counterpart(label, ty, name, kinds):
             found += 1
         else:
             missing += 1
             print(f"MISSING  {module}: {label}")
-    tail = f"; {len(deferred)} deferred until their consumers port" if deferred else ""
-    print(f"{module:<12} {found}/{len(items) - len(deferred)} Rust public items have a Cyrius counterpart{tail}")
+    print(f"{module:<12} {found}/{len(items)} Rust public items have a Cyrius counterpart")
 # Every file under rust-old/src must be ported, deferred or not applicable.
 known = set(MODULES) | set(DEFERRED_MODULES) | set(NOT_APPLICABLE_MODULES)
 for path in sorted((root / "rust-old/src").rglob("*.rs")):

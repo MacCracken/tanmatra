@@ -1,15 +1,16 @@
-# bridge.tcyr — the chrono bridge (src/bridge.cyr).
+# bridge.tcyr — the cross-crate bridges (src/bridge.cyr).
 #
-# Ported one for one (each test_group is the Rust test's name): the four chrono bridge tests of
-# rust-old/src/bridge.rs. The other 34 bridge tests wait with their bridges on the consumers
-# (docs/development/rust-test-ledger.md). The golden corpus separately checks every bridge
-# function against the oracle (tests/parity.tcyr).
+# Ported one for one (each test_group is the Rust test's name): 27 of the 38 bridge tests of
+# rust-old/src/bridge.rs. The other 11 are SimulationClock's and TimeContext's (tests/clock.tcyr
+# has 8 and docs/development/rust-test-ledger.md says why the 3 serde ones have no port). The
+# golden corpus separately checks every bridge function against the oracle (tests/parity.tcyr).
 #
-# Cyrius only, against the stdlib lib/chrono.cyr (port plan §6): the bridge driven from chrono
-# datetimes, the recipe src/bridge.cyr's header gives, for every month 1972–2035. Its ΔAT is
-# checked against tanmatra's own MJD calendar, `tai_minus_utc_seconds_mjd`. lib/chrono.cyr's
-# calendar starts at the Unix epoch, so these checks start at 1972, and the Unix → 1958 epoch
-# shift is checked through MJDs instead.
+# Cyrius only:
+# - each science bridge against a published value (the source is in the test), the arguments Rust's
+#   types don't allow, and transitions_to_wavelengths' buffer contract;
+# - the chrono bridge driven from stdlib lib/chrono.cyr datetimes, the recipe src/bridge.cyr's
+#   header gives, for every month 1958–2035. Its ΔAT and calendar are checked against tanmatra's
+#   own MJD calendar.
 
 include "tests/ulp.cyr"
 include "src/error.cyr"
@@ -23,6 +24,8 @@ include "src/nucleus.cyr"
 include "src/shell_model.cyr"
 include "src/decay_data.cyr"
 include "src/decay.cyr"
+include "src/atomic_data.cyr"
+include "src/atomic_config.cyr"
 include "src/timekeeping_data.cyr"
 include "src/timekeeping.cyr"
 include "src/bridge.cyr"
@@ -33,6 +36,13 @@ alloc_init();
 #must_use
 fn near(a: f64, b: f64, eps: f64): i64 {
     if (f64_abs(a - b) < eps) { return 1; }
+    return 0;
+}
+
+# 1 if a is within a relative `eps` of b.
+#must_use
+fn near_rel(a: f64, b: f64, eps: f64): i64 {
+    if (f64_abs(a - b) <= eps * f64_abs(b)) { return 1; }
     return 0;
 }
 
@@ -62,13 +72,349 @@ fn _iso_month_start(year, month) {
     return &_iso;
 }
 
+# The MJD of the day a Unix second is in (floored, so it holds before 1970 too).
+#must_use
+fn _mjd_of(unix): f64 {
+    var day = unix / 86400;
+    if (unix % 86400 < 0) { day = day - 1; }
+    var mjd: f64 = f64_from(_MJD_UNIX_EPOCH + day);
+    return mjd;
+}
+
 # ΔAT, s, at a Unix second, through tanmatra's MJD calendar (independent of lib/chrono.cyr).
 #must_use
 fn _delta_at_mjd(unix): f64 {
-    var mjd: f64 = f64_from(_MJD_UNIX_EPOCH + unix / 86400);
-    var d: f64 = tai_minus_utc_seconds_mjd(mjd);
+    var d: f64 = tai_minus_utc_seconds_mjd(_mjd_of(unix));
     return d;
 }
+
+# ── the bijli bridge ────────────────────────────────────────────────────────────────
+
+fn _t_energy_to_wavelength_lyman_alpha() {
+    test_group("energy_to_wavelength_lyman_alpha");
+    var nm: f64 = energy_to_wavelength_nm(10.2);
+    assert(near(nm, 121.6, 1.0), "Lyman-α: 10.2 eV is about 121.6 nm");
+}
+
+fn _t_energy_to_wavelength_zero() {
+    test_group("energy_to_wavelength_zero");
+    var nm: f64 = energy_to_wavelength_nm(0.0);
+    assert(nm == 0.0, "no wavelength at 0 eV");
+    var neg: f64 = energy_to_wavelength_nm(-1.0);
+    assert(neg == 0.0, "nor below it");
+}
+
+# SI: h = 6.62607015e-34 J s, c = 299792458 m/s and e = 1.602176634e-19 C are exact, so
+# hc/e = 1239.8419843320... eV nm.
+fn _t_energy_to_wavelength_si() {
+    test_group("energy_to_wavelength_si");
+    var nm: f64 = energy_to_wavelength_nm(1.0);
+    assert(near_rel(nm, 1239.84198433200, 0.000000001), "1 eV is 1239.841984332 nm (SI, exact)");
+}
+
+fn _t_nuclear_field_hydrogen() {
+    test_group("nuclear_field_hydrogen");
+    var e: f64 = nuclear_charge_field(1, 0.0000000000529);
+    assert(e > 100000000000.0, "a proton's field at one Bohr radius is past 1e11 V/m");
+}
+
+fn _t_nuclear_field_zero_distance() {
+    test_group("nuclear_field_zero_distance");
+    var e: f64 = nuclear_charge_field(1, 0.0);
+    assert(e == 0.0, "0 at r = 0");
+}
+
+# CODATA 2022: the atomic unit of electric field, e/(4πε₀a₀²), is 5.14220675112(80)e11 V/m, at
+# a₀ = 5.29177210544e-11 m.
+fn _t_nuclear_field_atomic_unit() {
+    test_group("nuclear_field_atomic_unit");
+    var e: f64 = nuclear_charge_field(1, 0.0000000000529177210544);
+    assert(near_rel(e, 514220675112.0, 0.0000000002), "Z = 1 at a₀: CODATA's atomic unit of field");
+    var e92: f64 = nuclear_charge_field(92, 0.0000000000529177210544);
+    assert(near_rel(e92, 92.0 * 514220675112.0, 0.0000000002), "Z = 92: 92 times it");
+}
+
+# ── the kimiya bridge ───────────────────────────────────────────────────────────────
+
+fn _t_valence_carbon() {
+    test_group("valence_carbon");
+    assert_eq(atomic_number_to_valence(6), 4, "C has 4");
+}
+
+fn _t_valence_chlorine() {
+    test_group("valence_chlorine");
+    assert_eq(atomic_number_to_valence(17), 7, "Cl has 7");
+}
+
+fn _t_valence_from_configuration() {
+    test_group("valence_from_configuration");
+    assert_eq(atomic_number_to_valence(1), 1, "H");
+    assert_eq(atomic_number_to_valence(2), 2, "He");
+    assert_eq(atomic_number_to_valence(8), 6, "O");
+    assert_eq(atomic_number_to_valence(10), 8, "Ne");
+    assert_eq(atomic_number_to_valence(19), 1, "K");
+    assert_eq(atomic_number_to_valence(26), 8, "Fe");
+    assert_eq(atomic_number_to_valence(29), 1, "Cu");
+    assert_eq(atomic_number_to_valence(30), 2, "Zn");
+    assert_eq(atomic_number_to_valence(31), 3, "Ga");
+    assert_eq(atomic_number_to_valence(35), 7, "Br");
+    assert_eq(atomic_number_to_valence(36), 8, "Kr");
+    assert_eq(atomic_number_to_valence(53), 7, "I");
+    assert_eq(atomic_number_to_valence(55), 1, "Cs");
+    assert_eq(atomic_number_to_valence(82), 4, "Pb");
+    assert_eq(atomic_number_to_valence(86), 8, "Rn");
+    assert_eq(atomic_number_to_valence(0), 0, "no element 0");
+}
+
+# IUPAC's periodic table: past each noble gas (2, 10, 18, 36, 54, 86) come groups 1 and 2, and the
+# last six elements up to the next noble gas are groups 13 to 18, with 3 to 8 valence electrons.
+fn _t_valence_main_groups() {
+    test_group("valence_main_groups");
+    var noble[56];
+    store64(&noble, 2);
+    store64(&noble + 8, 10);
+    store64(&noble + 16, 18);
+    store64(&noble + 24, 36);
+    store64(&noble + 32, 54);
+    store64(&noble + 40, 86);
+    store64(&noble + 48, 118);
+    var k = 0;
+    while (k < 6) {
+        var from = load64(&noble + k * 8);
+        var to = load64(&noble + (k + 1) * 8);
+        assert_eq(atomic_number_to_valence(from + 1), 1, "group 1");
+        assert_eq(atomic_number_to_valence(from + 2), 2, "group 2");
+        var g = 13;
+        while (g <= 18) {
+            assert_eq(atomic_number_to_valence(to - 18 + g), g - 10, "groups 13 to 18");
+            g = g + 1;
+        }
+        k = k + 1;
+    }
+    assert_eq(atomic_number_to_valence(46), 0, "Pd: a filled 4d and nothing outside it");
+    assert_eq(atomic_number_to_valence(119), 0, "no element 119");
+    assert_eq(atomic_number_to_valence(0 - 1), 0, "nor -1");
+}
+
+fn _t_neutron_count_carbon12() {
+    test_group("neutron_count_carbon12");
+    assert_eq(neutron_count(6, 12), 6, "C-12 has 6 neutrons");
+}
+
+fn _t_neutron_count_underflow() {
+    test_group("neutron_count_underflow");
+    assert_eq(neutron_count(10, 5), 0, "0 when Z > A");
+}
+
+fn _t_binding_deficit_helium4() {
+    test_group("binding_deficit_helium4");
+    var be: f64 = mass_to_binding_deficit_mev(2, 4, 4.002602);
+    assert(be > 25.0 && be < 35.0, "He-4 is bound by about 28 MeV");
+}
+
+# AME2020: ⁴He has the atomic mass 4.00260325413 u and the binding energy 28295.6624 keV; ⁵⁶Fe has
+# 55.934935537 u and 56 × 8790.3563 keV.
+fn _t_binding_deficit_ame2020() {
+    test_group("binding_deficit_ame2020");
+    var he: f64 = mass_to_binding_deficit_mev(2, 4, 4.00260325413);
+    assert(near(he, 28.2956624, 0.00001), "He-4: 28.2956624 MeV (AME2020)");
+    var fe: f64 = mass_to_binding_deficit_mev(26, 56, 55.934935537);
+    assert(near(fe, 56.0 * 8.7903563, 0.0001), "Fe-56: 8.7903563 MeV per nucleon (AME2020)");
+}
+
+fn _t_decay_constant_basic() {
+    test_group("decay_constant_basic");
+    var lambda: f64 = half_life_to_decay_constant(1.0);
+    assert(near(lambda, 0.6931471805599453, 0.0000000001), "T½ = 1 s: λ = ln 2");
+}
+
+fn _t_decay_constant_zero() {
+    test_group("decay_constant_zero");
+    var lambda: f64 = half_life_to_decay_constant(0.0);
+    assert(lambda == 0.0, "0 at T½ = 0");
+}
+
+# The bridge and decay.cyr's decay_constant are one formula, over every known isotope.
+fn _t_decay_constant_matches_decay() {
+    test_group("decay_constant_matches_decay");
+    var k = 0;
+    while (k < known_isotope_count()) {
+        var iso = known_isotope(k);
+        var t, v = decay_constant(iso.half_life_seconds);
+        if (is_ok(t) == 1) {
+            var want: f64 = v;
+            var got: f64 = half_life_to_decay_constant(iso.half_life_seconds);
+            assert(got == want, "λ as decay_constant gives it");
+        }
+        k = k + 1;
+    }
+}
+
+# ── the prakash bridge ──────────────────────────────────────────────────────────────
+
+fn _t_transitions_to_wavelengths_basic() {
+    test_group("transitions_to_wavelengths_basic");
+    var es: f64[3];
+    es[0] = 10.2;
+    es[1] = 12.09;
+    es[2] = 1.89;
+    var nm: f64[3];
+    nm[0] = 0.0;
+    nm[1] = 0.0;
+    nm[2] = 0.0;
+    assert_eq(transitions_to_wavelengths(&es, 3, &nm, 3), 3, "three lines");
+    assert(near(nm[0], 121.6, 1.0), "Lyman-α");
+    assert(near(nm[2], 656.0, 5.0), "H-α");
+}
+
+fn _t_transitions_skip_negative() {
+    test_group("transitions_skip_negative");
+    var es: f64[3];
+    es[0] = -1.0;
+    es[1] = 0.0;
+    es[2] = 10.2;
+    var nm: f64[3];
+    nm[0] = 0.0;
+    nm[1] = 0.0;
+    nm[2] = 0.0;
+    assert_eq(transitions_to_wavelengths(&es, 3, &nm, 3), 1, "one line");
+    assert(near(nm[0], 121.6, 1.0), "and it is Lyman-α");
+}
+
+# The caller's buffer: the count is of every line whatever `cap` is, no slot past `cap` or past the
+# count is written, and the energies' own array can take the wavelengths.
+fn _t_transitions_buffer() {
+    test_group("transitions_buffer");
+    var es: f64[5];
+    es[0] = 1.0;
+    es[1] = -2.0;
+    es[2] = 2.0;
+    es[3] = 0.0;
+    es[4] = 4.0;
+    var nm: f64[4];
+    nm[0] = -7.0;
+    nm[1] = -7.0;
+    nm[2] = -7.0;
+    nm[3] = -7.0;
+    assert_eq(transitions_to_wavelengths(&es, 5, &nm, 2), 3, "three lines, two slots");
+    var l1: f64 = energy_to_wavelength_nm(1.0);
+    var l2: f64 = energy_to_wavelength_nm(2.0);
+    var l4: f64 = energy_to_wavelength_nm(4.0);
+    assert(nm[0] == l1 && nm[1] == l2, "the first two are written");
+    assert(nm[2] == -7.0, "and nothing past cap");
+    assert_eq(transitions_to_wavelengths(&es, 5, &nm, 0), 3, "cap 0 only counts");
+    assert(nm[0] == l1, "and writes nothing");
+    assert_eq(transitions_to_wavelengths(&es, 5, &nm, 4), 3, "a longer buffer");
+    assert(nm[2] == l4 && nm[3] == -7.0, "nothing past the count");
+    assert_eq(transitions_to_wavelengths(&es, 0, &nm, 4), 0, "no energies, no lines");
+    assert_eq(transitions_to_wavelengths(&es, 5, &es, 5), 3, "in place");
+    assert(es[0] == l1 && es[1] == l2 && es[2] == l4, "the same wavelengths");
+}
+
+fn _t_hyperfine_hydrogen() {
+    test_group("hyperfine_hydrogen");
+    var h: f64 = nuclear_spin_to_hyperfine_scale(0.5);
+    assert(h == 1.0, "hydrogen, I = 1/2: ΔE = A");
+    var d: f64 = nuclear_spin_to_hyperfine_scale(1.0);
+    assert(d == 1.5, "deuterium, I = 1: ΔE = 3A/2");
+}
+
+fn _t_hyperfine_zero_spin() {
+    test_group("hyperfine_zero_spin");
+    var s: f64 = nuclear_spin_to_hyperfine_scale(0.0);
+    assert(s == 0.0, "no splitting for I = 0");
+}
+
+# ── the hisab-mimamsa bridge ────────────────────────────────────────────────────────
+
+fn _t_gravitational_dilation_gps() {
+    test_group("gravitational_dilation_gps");
+    var r: f64 = gravitational_time_dilation(26560000.0, 3874.0);
+    assert(r > 0.0000000004 && r < 0.0000000005, "a GPS clock runs about 4.5e-10 fast");
+}
+
+fn _t_gravitational_offset_one_day() {
+    test_group("gravitational_offset_one_day");
+    var s: f64 = gravitational_time_offset_s(26560000.0, 3874.0, 86400.0);
+    assert(near(s, 0.0000386, 0.00001), "about 38.6 us in a day");
+}
+
+fn _t_gravitational_dilation_ground() {
+    test_group("gravitational_dilation_ground");
+    var r: f64 = gravitational_time_dilation(6371000.0, 0.0);
+    assert(near(r, 0.0, 0.000000000001), "about 0 at the surface, at rest");
+}
+
+# IS-GPS-200: the satellites' clocks are set 4.4647e-10 slow on the ground to cancel this. The
+# orbit is a = 26,561.75 km at its circular speed, 3873.83 m/s.
+fn _t_gravitational_dilation_gps_factory_offset() {
+    test_group("gravitational_dilation_gps_factory_offset");
+    var r: f64 = gravitational_time_dilation(26561750.0, 3873.8298870895287);
+    assert(near(r, 0.00000000044647, 0.00000000000001), "4.4647e-10 (IS-GPS-200)");
+}
+
+# ── the falak bridge ────────────────────────────────────────────────────────────────
+
+fn _t_tai_to_jd_roundtrip() {
+    test_group("tai_to_jd_roundtrip");
+    var jd: f64 = tai_seconds_to_jd_tt(500000000.0);
+    var back: f64 = jd_tt_to_tai_seconds(jd);
+    assert(near(back, 500000000.0, 0.001), "TAI -> JD(TT) -> TAI");
+}
+
+fn _t_tai_epoch_jd_tt() {
+    test_group("tai_epoch_jd_tt");
+    var jd: f64 = tai_seconds_to_jd_tt(0.0);
+    assert(near(jd, 2436204.5003725, 0.000001), "the TAI epoch is JD 2436204.5 + 32.184 s (TT)");
+}
+
+fn _t_mjd_offset() {
+    test_group("mjd_offset");
+    var jd: f64 = tai_seconds_to_jd_tt(0.0);
+    var mjd: f64 = tai_seconds_to_mjd_tt(0.0);
+    assert(near(mjd, jd - 2400000.5, 0.0000000001), "MJD = JD − 2400000.5");
+}
+
+fn _t_j2000_epoch_check() {
+    test_group("j2000_epoch_check");
+    var tai: f64 = jd_tt_to_tai_seconds(2451545.0);
+    assert(tai > 0.0, "J2000.0 is after 1958");
+    var back: f64 = tai_seconds_to_jd_tt(tai);
+    assert(near(back, 2451545.0, 0.000001), "J2000.0 -> TAI -> J2000.0");
+}
+
+# J2000.0, 2000-01-01T12:00:00 TT, is 15,340.5 days after 1958-01-01 less TT − TAI = 32.184 s:
+# 1,325,419,167.816 s of TAI. A Julian Date near it is resolved to 2⁻³¹ day, 40 us.
+fn _t_j2000_seconds() {
+    test_group("j2000_seconds");
+    var tai: f64 = jd_tt_to_tai_seconds(2451545.0);
+    assert(near(tai, 1325419167.816, 0.0001), "1,325,419,167.816 s of TAI");
+    var mjd: f64 = tai_seconds_to_mjd_tt(1325419167.816);
+    assert(near(mjd, 51544.5, 0.000000001), "MJD 51544.5");
+}
+
+# ── arguments Rust's types don't allow ──────────────────────────────────────────────
+
+fn _t_arguments_outside_u32() {
+    test_group("arguments_outside_u32");
+    var big = 0x100000000;
+    var f1: f64 = nuclear_charge_field(0 - 1, 1.0);
+    var f2: f64 = nuclear_charge_field(big, 1.0);
+    assert(f1 != f1 && f2 != f2, "nuclear_charge_field: NaN");
+    var ok: f64 = nuclear_charge_field(big - 1, 1.0);
+    assert(ok > 0.0, "u32::MAX is a value");
+    assert_eq(neutron_count(0 - 1, 5), 0 - 1, "neutron_count: -1 for Z = -1");
+    assert_eq(neutron_count(5, 0 - 1), 0 - 1, "and for A = -1");
+    assert_eq(neutron_count(0, big), 0 - 1, "and for A = 2^32");
+    assert_eq(neutron_count(big, big), 0 - 1, "and for Z = 2^32");
+    assert_eq(neutron_count(0, big - 1), big - 1, "u32::MAX is a value");
+    var m1: f64 = mass_to_binding_deficit_mev(0 - 1, 4, 4.0);
+    var m2: f64 = mass_to_binding_deficit_mev(2, 0 - 4, 4.0);
+    var m3: f64 = mass_to_binding_deficit_mev(2, big, 4.0);
+    assert(m1 != m1 && m2 != m2 && m3 != m3, "mass_to_binding_deficit_mev: NaN");
+}
+
+# ── the chrono bridge ───────────────────────────────────────────────────────────────
 
 fn _t_utc_date_to_tai_offset_2020() {
     test_group("utc_date_to_tai_offset_2020");
@@ -126,35 +472,60 @@ fn _t_chrono_1972_step() {
     assert_eq(utc_date_to_tai_offset(dt_year(at), dt_month(at)), 10, "the bridge: 10 from 1972-01-01");
 }
 
-# Every month 1972–2035, from a lib/chrono.cyr datetime: its year and month round-trip, the
-# bridge's ΔAT equals the MJD calendar's at the month's first second and (after 1972-01, see
-# chrono_1972_step) at the second before it, and the TAI and UTC seconds differ by exactly ΔAT
-# both ways.
-fn _t_chrono_months_1972_2035() {
-    test_group("chrono_months_1972_2035");
+# A datetime with a fraction of a second before 1970: its calendar fields floor, so -1 ns is in
+# 1969-12, but dt_epoch_secs truncates toward zero and gives second 0. src/bridge.cyr's header
+# says so.
+fn _t_chrono_fraction_before_1970() {
+    test_group("chrono_fraction_before_1970");
+    var dt = dt_from_epoch_ns(0 - 1);
+    assert(dt_year(dt) == 1969 && dt_month(dt) == 12, "-1 ns is in 1969-12");
+    assert_eq(dt_epoch_secs(dt), 0, "and dt_epoch_secs gives the second after it");
+}
+
+# Every month 1958–2035, from a lib/chrono.cyr datetime: its year and month round-trip and are the
+# MJD calendar's, at the month's first second and at the second before it. From 1972 the bridge's
+# ΔAT equals the MJD calendar's at both (1972-01's second before is chrono_1972_step's), and
+# before 1972 it is 0. The TAI and UTC seconds differ by exactly ΔAT both ways.
+fn _t_chrono_months_1958_2035() {
+    test_group("chrono_months_1958_2035");
     var months = 0;
-    var year = 1972;
+    var year = 1958;
     while (year <= 2035) {
         var month = 1;
         while (month <= 12) {
-            var unix = iso8601_parse(_iso_month_start(year, month));
-            var dt = dt_from_epoch_secs(unix);
+            var dt = dt_from_epoch_secs(iso8601_parse(_iso_month_start(year, month)));
+            var unix = dt_epoch_secs(dt);
             var y = dt_year(dt);
             var m = dt_month(dt);
             assert(y == year && m == month, "chrono round-trips the month");
+            var cy, cm = _tm_mjd_to_year_month(_mjd_of(unix));
+            assert(cy == year && cm == month, "and the MJD calendar is in the same month");
+
+            var before = dt_from_epoch_secs(unix - 1);
+            var by = dt_year(before);
+            var bm = dt_month(before);
+            var py = year;
+            var pm = month - 1;
+            if (pm == 0) { py = year - 1; pm = 12; }
+            assert(by == py && bm == pm, "the second before is in the previous month");
+            var cby, cbm = _tm_mjd_to_year_month(_mjd_of(unix - 1));
+            assert(cby == py && cbm == pm, "in the MJD calendar too");
 
             var off: f64 = f64_from(utc_date_to_tai_offset(y, m));
-            var want: f64 = _delta_at_mjd(unix);
-            assert(off == want, "the bridge's ΔAT at the month's first second is the MJD calendar's");
-
-            if (months > 0) {
-                var before = dt_from_epoch_secs(unix - 1);
-                var offb: f64 = f64_from(utc_date_to_tai_offset(dt_year(before), dt_month(before)));
-                var wantb: f64 = _delta_at_mjd(unix - 1);
-                assert(offb == wantb, "and at the second before it, in the previous month");
+            if (year < 1972) {
+                assert(off == 0.0, "the bridge's ΔAT is 0 before 1972");
+            } else {
+                var want: f64 = _delta_at_mjd(unix);
+                assert(off == want, "the bridge's ΔAT at the month's first second is the MJD calendar's");
+                if (year > 1972 || month > 1) {
+                    var offb: f64 = f64_from(utc_date_to_tai_offset(by, bm));
+                    var wantb: f64 = _delta_at_mjd(unix - 1);
+                    assert(offb == wantb, "and at the second before it, in the previous month");
+                }
             }
 
             var utc: f64 = f64_from(unix + _UNIX_TO_TAI_EPOCH_S);
+            if (months == 0) { assert(utc == 0.0, "1958-01-01 is second 0"); }
             var tai: f64 = utc_to_tai_seconds(utc, y, m);
             var diff: f64 = tai - utc;
             assert(diff == off, "TAI − UTC is exactly ΔAT");
@@ -165,18 +536,51 @@ fn _t_chrono_months_1972_2035() {
         }
         year = year + 1;
     }
-    assert_eq(months, 768, "64 years of months");
+    assert_eq(months, 936, "78 years of months");
 }
 
 # Runs every test and returns the failure count.
 fn main(): i64 {
+    _t_energy_to_wavelength_lyman_alpha();
+    _t_energy_to_wavelength_zero();
+    _t_energy_to_wavelength_si();
+    _t_nuclear_field_hydrogen();
+    _t_nuclear_field_zero_distance();
+    _t_nuclear_field_atomic_unit();
+    _t_valence_carbon();
+    _t_valence_chlorine();
+    _t_valence_from_configuration();
+    _t_valence_main_groups();
+    _t_neutron_count_carbon12();
+    _t_neutron_count_underflow();
+    _t_binding_deficit_helium4();
+    _t_binding_deficit_ame2020();
+    _t_decay_constant_basic();
+    _t_decay_constant_zero();
+    _t_decay_constant_matches_decay();
+    _t_transitions_to_wavelengths_basic();
+    _t_transitions_skip_negative();
+    _t_transitions_buffer();
+    _t_hyperfine_hydrogen();
+    _t_hyperfine_zero_spin();
+    _t_gravitational_dilation_gps();
+    _t_gravitational_offset_one_day();
+    _t_gravitational_dilation_ground();
+    _t_gravitational_dilation_gps_factory_offset();
+    _t_tai_to_jd_roundtrip();
+    _t_tai_epoch_jd_tt();
+    _t_mjd_offset();
+    _t_j2000_epoch_check();
+    _t_j2000_seconds();
+    _t_arguments_outside_u32();
     _t_utc_date_to_tai_offset_2020();
     _t_utc_date_to_tai_offset_before_1972();
     _t_tai_utc_roundtrip();
     _t_utc_tai_offset_matches_timekeeping();
     _t_chrono_unix_epoch_shift();
     _t_chrono_1972_step();
-    _t_chrono_months_1972_2035();
+    _t_chrono_fraction_before_1970();
+    _t_chrono_months_1958_2035();
     return assert_summary();
 }
 

@@ -1,28 +1,160 @@
-# bridge.cyr — cross-crate bridges (port of rust-old/src/bridge.rs, in part; port plan §6).
+# bridge.cyr — cross-crate bridges (port of rust-old/src/bridge.rs; port plan §6).
 #
-# Ported: the chrono bridge (datetime interop). Like the Rust bridge, its functions take plain
-# values and have no datetime dependency. A stdlib lib/chrono.cyr datetime `dt` (Unix
-# nanoseconds) supplies them:
+# The bridges take plain values and depend on no other library. Each section names the library
+# whose quantities it converts:
+# - bijli: photon wavelengths, nuclear Coulomb fields;
+# - kimiya: valence electrons, neutron counts, mass deficits, decay constants;
+# - prakash: transition energies to wavelengths, the hyperfine splitting factor;
+# - chrono: UTC dates to TAI and back;
+# - hisab-mimamsa: gravitational time dilation;
+# - falak: TAI seconds to Julian Dates (TT) and back.
+#
+# Two of Rust's bridges are elsewhere. Its jyotish bridge `tai_to_tt` only calls
+# `timekeeping::tai_to_tt`, so in Cyrius's one flat namespace it is timekeeping.cyr's
+# `tai_to_tt`. Its kiran/joshua and bhava bridges, SimulationClock and TimeContext, are
+# src/clock.cyr, a module that reads no table (ADR 0008).
+#
+# Integer arguments are Rust's u32, as in atomic_config.cyr: a value outside that type gives NaN
+# from an f64 function and -1 from neutron_count. atomic_number_to_valence takes a u8 in Rust; it
+# gives 0 for any Z that isn't an element, in or out of that type. The three chrono functions wrap
+# leap_seconds_at and, like it, accept any integer year and month. Rust takes an i32 year and a
+# u8 month there; the lookup extends the table naturally past them.
+#
+# A stdlib lib/chrono.cyr datetime `dt` (Unix nanoseconds) supplies the chrono bridge:
 #   year = dt_year(dt), month = dt_month(dt),
 #   UTC seconds since this crate's 1958-01-01 epoch = dt_epoch_secs(dt) + 378,691,200.
 # The 378,691,200 s are 4,383 days (12 years of 365 days plus the leap days of 1960, 1964 and
 # 1968) from 1958-01-01 to the Unix epoch. tests/bridge.tcyr checks the recipe for every month
-# 1972–2035. ⚠ It holds from 1970 on only: lib/chrono.cyr 6.7.18's calendar counts forward from
-# the Unix epoch, so it decodes or parses an earlier date wrongly, without an error. Before 1972
-# the bridge's ΔAT is 0 anyway.
-#
-# Rust's jyotish bridge `tai_to_tt` only calls `timekeeping::tai_to_tt`, so in Cyrius's one
-# flat namespace it is timekeeping.cyr's `tai_to_tt`.
-#
-# Rust's kiran/joshua and bhava bridges, SimulationClock and TimeContext, are ported in 2.1.0 as
-# src/clock.cyr, a module that reads no table (ADR 0008).
-#
-# Deferred until each consumer is in Cyrius (port plan §1): the bijli, kimiya, hisab-mimamsa
-# and falak bridges, and the prakash-labelled helpers.
-#
-# Like leap_seconds_at, which they wrap, the three functions accept any integer year and month.
-# Rust takes an i32 year and a u8 month, so values outside those ranges have no Rust
-# counterpart; the lookup extends the table naturally there.
+# 1958–2035. Dates before 1970 need the lib/chrono.cyr of Cyrius 6.7.21 or later: earlier ones
+# decode or parse them wrongly, without an error. dt_epoch_secs truncates toward zero, so before
+# 1970 a datetime with a fraction of a second gives the second after it, where dt_year and
+# dt_month use the second it is in.
+
+# ── bijli bridge (electromagnetism) ──────────────────────────────────────────────────
+
+# Photon wavelength λ = hc/E, nm, for an energy in eV; 0 for E ≤ 0. Mirrors
+# `bridge::energy_to_wavelength_nm`.
+#must_use
+fn energy_to_wavelength_nm(energy_ev: f64): f64 {
+    if (energy_ev <= 0.0) { return 0.0; }
+    var nm: f64 = TM_HC_EV_NM / energy_ev;
+    return nm;
+}
+
+# The Coulomb field of a bare nucleus of charge Z, E = Ze/(4πε₀r²), V/m, at r metres; 0 for
+# r ≤ 0. Mirrors `bridge::nuclear_charge_field`.
+#must_use
+fn nuclear_charge_field(atomic_number, distance_m: f64): f64 {
+    if (_tm_u32_ok(atomic_number) != 1) { return _tm_nan(); }
+    if (distance_m <= 0.0) { return 0.0; }
+    var q: f64 = (TM_COULOMB_K_SI * f64_from(atomic_number)) * TM_ELEMENTARY_CHARGE;
+    var e: f64 = q / (distance_m * distance_m);
+    return e;
+}
+
+# ── kimiya bridge (chemistry) ────────────────────────────────────────────────────────
+
+# The number of valence electrons of element Z: the electrons of the NIST ground-state
+# configuration outside the preceding noble-gas core, without completely filled d¹⁰ and f¹⁴
+# subshells. A main-group element gives its group number (1 and 2, then 3–8 for groups 13–18;
+# He gives 2), a d-block element its s + d electrons (Fe 8, Cu 1, Zn 2; Pd, all of whose outer
+# electrons are a filled 4d, gives 0). 0 unless 1 ≤ Z ≤ 118. Mirrors
+# `bridge::atomic_number_to_valence`.
+#must_use
+fn atomic_number_to_valence(atomic_number): i64 {
+    var cfg: TmOrbitalFilling[20];
+    var t, count = electron_configuration(atomic_number, &cfg, 20);
+    if (is_err_result(t) == 1) { return 0; }
+    var core = 0;
+    if (atomic_number > 86) { core = 86; }
+    elif (atomic_number > 54) { core = 54; }
+    elif (atomic_number > 36) { core = 36; }
+    elif (atomic_number > 18) { core = 18; }
+    elif (atomic_number > 10) { core = 10; }
+    elif (atomic_number > 2) { core = 2; }
+    # Walk the subshells in filling order. A noble-gas core ends where a subshell does, so every
+    # subshell is wholly inside it or wholly outside.
+    var base: *TmOrbitalFilling = &cfg;
+    var counted = 0;
+    var valence = 0;
+    var k = 0;
+    while (k < count) {
+        var e: *TmOrbitalFilling = base + k;
+        counted = counted + e.electrons;
+        if (counted > core) {
+            var inner = e.orbital == TM_ORBITAL_TYPE_D || e.orbital == TM_ORBITAL_TYPE_F;
+            var filled = e.electrons == TM_ORBITAL_TYPE_MAX_ELECTRONS[e.orbital];
+            if (inner == 0 || filled == 0) { valence = valence + e.electrons; }
+        }
+        k = k + 1;
+    }
+    return valence;
+}
+
+# The neutron count N = A − Z, 0 when Z > A. -1 if an argument is not a u32. Mirrors
+# `bridge::neutron_count`.
+#must_use
+fn neutron_count(atomic_number, mass_number): i64 {
+    if (_tm_u32_ok(atomic_number) != 1 || _tm_u32_ok(mass_number) != 1) { return 0 - 1; }
+    if (mass_number <= atomic_number) { return 0; }
+    return mass_number - atomic_number;
+}
+
+# The binding energy, MeV, of a nuclide of atomic mass `mass_u` (u):
+# (Z·M(¹H) + N·m_n − M)·931.494 MeV/u, with N as neutron_count. The ¹H atomic mass carries the
+# Z electrons. Mirrors `bridge::mass_to_binding_deficit_mev`.
+#must_use
+fn mass_to_binding_deficit_mev(atomic_number, mass_number, mass_u: f64): f64 {
+    if (_tm_u32_ok(atomic_number) != 1 || _tm_u32_ok(mass_number) != 1) { return _tm_nan(); }
+    var z: f64 = f64_from(atomic_number);
+    var n: f64 = f64_from(neutron_count(atomic_number, mass_number));
+    var parts: f64 = (z * TM_HYDROGEN_ATOM_MASS_U) + (n * TM_NEUTRON_MASS_U);
+    var mev: f64 = (parts - mass_u) * TM_AMU_MEV;
+    return mev;
+}
+
+# λ = ln 2 / T½ in s⁻¹; 0 for T½ ≤ 0. decay_constant is the same quantity with a Result.
+# Mirrors `bridge::half_life_to_decay_constant`.
+#must_use
+fn half_life_to_decay_constant(half_life_s: f64): f64 {
+    if (half_life_s <= 0.0) { return 0.0; }
+    var lambda: f64 = _TM_LN2 / half_life_s;
+    return lambda;
+}
+
+# ── prakash bridge (optics) ──────────────────────────────────────────────────────────
+
+# The photon wavelengths hc/E, nm, of `count` transition energies (eV). An energy that is not
+# positive is skipped, so the output can be shorter than the input. Writes up to `cap`
+# wavelengths to nm_out[] and returns how many there are; `count` slots always suffice, and
+# nm_out may be energies_ev itself. Mirrors the Vec `bridge::transitions_to_wavelengths` returns.
+#must_use
+fn transitions_to_wavelengths(energies_ev, count, nm_out, cap): i64 {
+    var n = 0;
+    var k = 0;
+    while (k < count) {
+        var e: f64 = load64(energies_ev + k * 8);
+        if (e > 0.0) {
+            if (n < cap) {
+                var nm: f64 = TM_HC_EV_NM / e;
+                store64(nm_out + n * 8, nm);
+            }
+            n = n + 1;
+        }
+        k = k + 1;
+    }
+    return n;
+}
+
+# I + 1/2 for nuclear spin I, 0 for I ≤ 0: the factor on the magnetic hyperfine constant A in the
+# splitting ΔE = A(I + 1/2) of a J = 1/2 level. A itself is proportional to the nuclear g-factor.
+# Mirrors `bridge::nuclear_spin_to_hyperfine_scale`.
+#must_use
+fn nuclear_spin_to_hyperfine_scale(spin_i: f64): f64 {
+    if (spin_i <= 0.0) { return 0.0; }
+    var s: f64 = spin_i + 0.5;
+    return s;
+}
 
 # ── chrono bridge (datetime interop) ─────────────────────────────────────────────────
 
@@ -48,4 +180,56 @@ fn utc_to_tai_seconds(utc_seconds: f64, year, month): f64 {
     var d: f64 = f64_from(leap_seconds_at(year, month));
     var r: f64 = utc_seconds + d;
     return r;
+}
+
+# ── hisab-mimamsa bridge (gravitation) ───────────────────────────────────────────────
+
+# The fractional rate difference Δf/f of an orbiting clock against a ground clock: positive when
+# the orbiting clock runs faster. It is schwarzschild_clock_correction_us_per_day, gravitational
+# and velocity terms both, as a plain ratio: +4.4647e-10 for a GPS orbit. Mirrors
+# `bridge::gravitational_time_dilation`.
+#must_use
+fn gravitational_time_dilation(orbital_radius_m: f64, orbital_velocity_m_s: f64): f64 {
+    var us: f64 = schwarzschild_clock_correction_us_per_day(orbital_radius_m, orbital_velocity_m_s);
+    var r: f64 = us / 86400000000.0;
+    return r;
+}
+
+# The seconds an orbiting clock gains on a ground clock over `duration_s` seconds. Mirrors
+# `bridge::gravitational_time_offset_s`.
+#must_use
+fn gravitational_time_offset_s(orbital_radius_m: f64, orbital_velocity_m_s: f64, duration_s: f64): f64 {
+    var rate: f64 = gravitational_time_dilation(orbital_radius_m, orbital_velocity_m_s);
+    var s: f64 = rate * duration_s;
+    return s;
+}
+
+# ── falak bridge (ephemeris time) ────────────────────────────────────────────────────
+
+# The Julian Date (TT) of the TAI epoch, 1958-01-01T00:00:00 TAI: 2436204.5 + 32.184/86400.
+const _TM_TAI_EPOCH_JD_TT = 2436204.5003725;
+
+# Julian Date (TT) of a TAI second count since 1958-01-01. A Julian Date is a large number of
+# days: near today's, an f64 resolves about 40 µs. Mirrors `bridge::tai_seconds_to_jd_tt`.
+#must_use
+fn tai_seconds_to_jd_tt(tai_seconds: f64): f64 {
+    var jd: f64 = _TM_TAI_EPOCH_JD_TT + (tai_seconds / 86400.0);
+    return jd;
+}
+
+# TAI seconds since 1958-01-01 of a Julian Date (TT), the inverse of tai_seconds_to_jd_tt to
+# within a Julian Date's resolution. Mirrors `bridge::jd_tt_to_tai_seconds`.
+#must_use
+fn jd_tt_to_tai_seconds(jd_tt: f64): f64 {
+    var s: f64 = (jd_tt - _TM_TAI_EPOCH_JD_TT) * 86400.0;
+    return s;
+}
+
+# Modified Julian Date (TT), JD − 2400000.5, of a TAI second count since 1958-01-01. It is taken
+# from the rounded Julian Date, so it resolves no more than that does. Mirrors
+# `bridge::tai_seconds_to_mjd_tt`.
+#must_use
+fn tai_seconds_to_mjd_tt(tai_seconds: f64): f64 {
+    var mjd: f64 = tai_seconds_to_jd_tt(tai_seconds) - 2400000.5;
+    return mjd;
 }

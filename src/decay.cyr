@@ -100,10 +100,20 @@ struct TmIsotope {
 #must_use
 fn known_isotope_count(): i64 { return TM_ISOTOPE_COUNT; }
 
-# The k-th known isotope, in NUBASE table order; k must be in range.
+# The k-th known isotope, in NUBASE table order. When k is out of range, the name is "", the
+# primary decay -1 (no TmDecayMode) and every other field 0.
 #must_use
 fn known_isotope(k): TmIsotope {
     var iso: TmIsotope;
+    if (k < 0 || k >= TM_ISOTOPE_COUNT) {
+        iso.nucleus = 0;
+        iso.name = "";
+        iso.half_life_seconds = 0.0;
+        iso.primary_decay = 0 - 1;
+        iso.is_isomer = 0;
+        iso.excitation_energy_kev = 0.0;
+        return iso;
+    }
     iso.nucleus = _tm_nuc(TM_ISOTOPE_Z[k], TM_ISOTOPE_A[k]);
     iso.name = &TM_ISOTOPE_NAME_BYTES + TM_ISOTOPE_NAME_OFFSET[k];
     iso.half_life_seconds = TM_ISOTOPE_HALF_LIFE_SECONDS[k];
@@ -344,7 +354,7 @@ fn _tm_exp_chain_first_row(x, n, work, row) {
 # - `decay_constants` is n f64 λ values, s⁻¹: 0 is stable, and a negative or non-finite λ counts
 #   as 0. Writes n populations to out[].
 # - A non-positive or non-finite t returns the initial state.
-# - Returns n, or -1 when the n×n scratch can't be allocated (nothing is written).
+# - Returns n, or -1 when the n×n scratch can't be allocated (out[] is all zeros then).
 # Mirrors the Vec `bateman_chain` returns. The scratch is fl_alloc'd and freed, so repeated calls
 # don't grow the heap.
 #must_use

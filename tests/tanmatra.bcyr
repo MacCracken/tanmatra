@@ -395,6 +395,38 @@ fn bench_time_context_from_clock_1000() {
     }
 }
 
+# bridge/valence_118 (Cyrius-only): the valence electrons of every element, Z = 1..118.
+fn bench_valence_118() {
+    var z = 1;
+    while (z <= 118) {
+        _bench_sink = atomic_number_to_valence(z);
+        z = z + 1;
+    }
+}
+
+# The energies and wavelengths of bridge/transitions_to_wavelengths_1000.
+var _bench_energies = 0;
+var _bench_wavelengths = 0;
+
+# Allocates both arrays and fills in 1000 transition energies, (k mod 100) × 0.25 − 2.5 eV for
+# k = 0..999, so 11 in 100 are not positive and are skipped.
+fn bench_build_energies() {
+    _bench_energies = alloc(8000);
+    _bench_wavelengths = alloc(8000);
+    var k = 0;
+    while (k < 1000) {
+        var m: f64 = f64_from(k % 100);
+        var e: f64 = m * 0.25 - 2.5;
+        store64(_bench_energies + k * 8, e);
+        k = k + 1;
+    }
+}
+
+# bridge/transitions_to_wavelengths_1000 (Cyrius-only): those energies' wavelengths.
+fn bench_transitions_to_wavelengths_1000() {
+    _bench_sink = transitions_to_wavelengths(_bench_energies, 1000, _bench_wavelengths, 1000);
+}
+
 # Times `rounds` calls of a body fn per batch, over `batches` batches.
 fn run(name, fp, rounds, batches) {
     var b = bench_new(name);
@@ -438,6 +470,9 @@ fn main(): i64 {
     run("bridge/utc_to_tai_seconds_1000", &bench_utc_to_tai_seconds_1000, 50, 20);
     run("bridge/simulation_clock_1000", &bench_simulation_clock_1000, 50, 20);
     run("bridge/time_context_from_clock_1000", &bench_time_context_from_clock_1000, 50, 20);
+    bench_build_energies();
+    run("bridge/valence_118", &bench_valence_118, 50, 20);
+    run("bridge/transitions_to_wavelengths_1000", &bench_transitions_to_wavelengths_1000, 200, 20);
     return 0;
 }
 

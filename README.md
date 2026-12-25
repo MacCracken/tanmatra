@@ -5,10 +5,10 @@
 [![CI](https://github.com/MacCracken/tanmatra/actions/workflows/ci.yml/badge.svg)](https://github.com/MacCracken/tanmatra/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-tanmatra **2.1.0** is a Cyrius library: a parity port of the Rust crate **1.3.0** (the crates.io and docs.rs
+tanmatra **2.2.0** is a Cyrius library: a parity port of the Rust crate **1.3.0** (the crates.io and docs.rs
 release), which stays frozen in [`rust-old/`](rust-old/) as the reference implementation. Every function is
 checked against it value by value:
-- **215,303 golden rows**, all within their tolerance class and almost all bit-identical, on x86_64 Linux,
+- **217,975 golden rows**, all within their tolerance class and almost all bit-identical, on x86_64 Linux,
   Windows PE and aarch64 ([port parity](docs/development/port-parity.md));
 - **the Rust tests**: every one of the 498 is ported or accounted for in the
   [Rust-test ledger](docs/development/rust-test-ledger.md).
@@ -33,7 +33,7 @@ the current state.
 | `scattering` | Rutherford/Mott/Born cross-sections, form factors, Klein–Nishina, Bethe–Heitler pair production |
 | `timekeeping` | CIPM 2025 frequency standards, TAI/UTC/TT/GPS/TCG/TCB/TDB, leap seconds, relativistic clock corrections |
 | `optics` | prakash spectral power distributions and colours (the optional `optics` profile) |
-| `bridge` | The chrono bridge: ΔAT for a UTC year and month, TAI ↔ UTC seconds since 1958 (a `lib/chrono.cyr` datetime supplies them, from 1970 on). The other bridges wait on their consumers |
+| `bridge` | Conversions for the sibling libraries, in plain values: photon wavelengths and nuclear Coulomb fields (bijli), valence electrons, neutron counts, mass deficits and decay constants (kimiya), transition wavelengths and the hyperfine factor (prakash), ΔAT and TAI ↔ UTC (chrono), gravitational time dilation (hisab-mimamsa), Julian Dates in TT (falak) |
 | `clock` | Simulation time anchored to TAI: `TmSimulationClock` (pause, fast-forward, slow motion) and `TmTimeContext` (real time, simulated or paused), the kiran/joshua and bhava bridges ([ADR 0008](docs/adr/0008-simulation-clock-and-time-context.md)) |
 | `error` | `TM_ERR_*` codes for the 6 `TanmatraError` variants |
 
@@ -47,7 +47,7 @@ Declare it in your `cyrius.cyml` and vendor it with `cyrius deps`:
 ```toml
 [deps.tanmatra]
 git = "https://github.com/MacCracken/tanmatra.git"
-tag = "2.1.0"
+tag = "2.2.0"
 modules = ["dist/tanmatra.cyr"]
 ```
 
@@ -88,7 +88,7 @@ fn main(): i64 {
   - An optional value is a value-form `Option`.
 - **Collections.** Rust's `Vec` returns fill a caller array and return the count.
 
-The `optics` profile adds `src/optics.cyr` and needs prakash 2.15.2. Declare `[deps.prakash]` (tag 2.15.2) beside
+The `optics` profile adds `src/optics.cyr` and needs prakash 2.16.0. Declare `[deps.prakash]` (tag 2.16.0) beside
 tanmatra, list `"sakshi"` in `[deps] stdlib`, and use `modules = ["dist/tanmatra-optics.cyr"]`.
 
 ## Building
@@ -134,8 +134,8 @@ python3 -I scripts/rust_test_ledger.py . --check                                
 |---------|---------|-------------|
 | `optics` | No | prakash spectral power distributions and colours: `[lib.optics]` and `dist/tanmatra-optics.cyr` |
 
-The Rust crate's `std`, `logging` and `full` features have no Cyrius counterpart. The remaining bridges and the
-soorat integration wait on their consumers (port plan §6).
+The Rust crate's `std`, `logging` and `full` features have no Cyrius counterpart. Its `soorat-compat` integration isn't
+ported yet ([roadmap](docs/development/roadmap.md)).
 
 ## License
 

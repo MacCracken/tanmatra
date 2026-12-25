@@ -5,7 +5,7 @@ description = "tanmatra — atomic and subatomic physics: Standard Model, nuclea
 license = "GPL-3.0-only"
 repository = "https://github.com/MacCracken/tanmatra"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "src/main.cyr"
@@ -13,7 +13,7 @@ output = "build/tanmatra"
 
 # stdlib leaves, vendored into lib/ by `cyrius deps` and prepended to every compile.
 #   math     — f64_sin / f64_cos on every target; exp / ln / atan on aarch64
-#   ganita   — ganita_f64_cbrt / pow / sinh / tan / hypot (ganita 1.2.15 in the 6.7.18 bundle)
+#   ganita   — ganita_f64_cbrt / pow / sinh / tan / hypot (ganita 1.5.1 in the 6.7.24 bundle)
 #   overflow — the saturating `+|` / `-|` / `*|` operators (AtomicInstant)
 #   tagged / result — the value-form Option and Result
 #   freelist — fl_alloc / fl_free, so Bateman's scratch is returned, not leaked
@@ -22,13 +22,13 @@ output = "build/tanmatra"
 stdlib = ["syscalls", "string", "alloc", "str", "fmt", "io", "vec", "math", "ganita", "overflow", "tagged", "result", "freelist",
     "sakshi"]
 
-# prakash 2.15.2, pinned by tag, for the optics profile only (port plan M6). Optional, so a plain
+# prakash 2.16.0, pinned by tag, for the optics profile only (port plan M6). Optional, so a plain
 # `cyrius deps` never vendors it: the core bundle stays prakash-free, as prakash keeps its own
 # `ai` module out of its core. No `path =` override, which would bypass the commit pin that
 # cyrius.lock records.
 [deps.prakash]
 git = "https://github.com/MacCracken/prakash.git"
-tag = "2.15.2"
+tag = "2.16.0"
 modules = ["dist/prakash.cyr"]
 optional = true
 

@@ -14,8 +14,8 @@ Numbers are host-specific, so compare within a column set, never across hosts.
   3%.
 - **Cyrius:** `cyrius bench`, average of 20 batches. lib/bench.cyr measures its clock-read floor
   and subtracts it from every sample (1.23 µs per read on this host).
-- **Host:** x86_64 Linux, HPET clocksource. Toolchains: rustc 1.99.1 (release); Cyrius 6.7.18
-  (ganita 1.2.15).
+- **Host:** x86_64 Linux, HPET clocksource. Toolchains, unless a section says otherwise: rustc 1.99.1 (release);
+  Cyrius 6.7.18 (ganita 1.2.15).
 
 ## M1 Foundation (2026-11-08)
 
@@ -180,3 +180,60 @@ into straight-line code. Cyrius makes about four calls per clock step and eight 
 The same run re-measured the existing benches. `decay/*` doesn't call `activity_bq`, so the private
 `_tm_decay_constant` doesn't reach a timed body; those benches are unchanged within noise (`decay_chain_10` 5.21 µs,
 `bateman_chain_3` 5.43 µs).
+
+## Science bridges and Cyrius 6.7.24 (2026-12-24, 2.2.0)
+
+The host was busy for this section (load average 60–75 on 16 threads), so it gives the **fastest batch** over many
+runs instead of an average, and its times don't compare with the sections above. Within the section, both columns of a
+table were measured in alternation on the same busy host. For scale, Rust's `lorentz_gamma_1000` took 5.68 µs in the
+same runs, against 4.63 µs when the host was quiet.
+
+**The two new benches.** Rust's suite has none for these bodies, so the Rust column is the `Instant` method (fastest of
+the batches). Toolchains: rustc 1.100.1 (release); Cyrius 6.7.24.
+
+| Bench | Body | Rust | Cyrius | Cyrius / Rust |
+|---|---|---|---|---|
+| `bridge/valence_118` | the valence electrons of every element, Z = 1..118 | 19.8 µs (Instant) | 35.3 µs | 1.8× |
+| `bridge/transitions_to_wavelengths_1000` | 1000 energies to wavelengths, 110 of them not positive and skipped | 2.42 µs (Instant) | 4.82 µs | 2.0× |
+
+`atomic_number_to_valence` builds the element's whole configuration, in a caller array here and a `Vec` in Rust, so its
+time is `electron_configuration`'s.
+
+**The toolchain.** 2.1.0 built with Cyrius 6.7.18 and prakash 2.15.2, against this release built with 6.7.24 and
+2.16.0: 20 runs of each core bench program and 14 of each optics one, interleaved. No bench got slower, and the fastest
+batch of each is 16–50% shorter:
+
+| Bench | 6.7.18 | 6.7.24 | Change |
+|---|---|---|---|
+| `relativity/lorentz_gamma_1000` | 20.7 µs | 10.4 µs | −50% |
+| `relativity/invariant_mass_1000` | 252 µs | 163 µs | −35% |
+| `particle/properties_all` | 563 ns | 356 ns | −37% |
+| `nucleus/binding_energy_1000` | 260 µs | 185 µs | −29% |
+| `nucleus/binding_energy_shell_corrected_1000` | 1.95 ms | 1.23 ms | −37% |
+| `nucleus/ground_state_spin_parity_100` | 18.4 µs | 12.3 µs | −33% |
+| `nucleus/shell_occupation_126` | 20.4 µs | 14 µs | −31% |
+| `decay/decay_chain_10` | 9.08 µs | 5.26 µs | −42% |
+| `decay/bateman_chain_3` | 9.59 µs | 7.33 µs | −24% |
+| `decay/bateman_u238_series_15` | 518 µs | 369 µs | −29% |
+| `decay/known_isotopes_all` | 3.35 µs | 2.80 µs | −16% |
+| `atomic/spectral_line_1000` | 19.5 µs | 11.9 µs | −39% |
+| `atomic/electron_config_36` | 6.75 µs | 4.58 µs | −32% |
+| `atomic/ionization_energy_118` | 1.13 µs | 784 ns | −30% |
+| `atomic/radial_wavefunction_100` | 15.9 µs | 13.2 µs | −17% |
+| `atomic/einstein_a_to_n2_upto_n10` | 38.3 µs | 22.6 µs | −41% |
+| `atomic/radial_wavefunction_n10_100` | 51.3 µs | 33.8 µs | −34% |
+| `atomic/lamb_shift_nlj_all_n4` | 968 ns | 638 ns | −34% |
+| `scattering/rutherford_1000` | 111 µs | 64.2 µs | −42% |
+| `scattering/pair_production_1000` | 185 µs | 91.8 µs | −50% |
+| `timekeeping/atomic_instant_add_seconds_1000` | 64.8 µs | 46.1 µs | −29% |
+| `bridge/utc_to_tai_seconds_1000` | 106 µs | 81.5 µs | −23% |
+| `bridge/simulation_clock_1000` | 36.4 µs | 29.2 µs | −20% |
+| `bridge/time_context_from_clock_1000` | 75.2 µs | 57.8 µs | −23% |
+| `optics/balmer_spd_401` | 135 µs | 88.2 µs | −34% |
+| `optics/spectral_series_lyman_10` | 22.1 µs | 12.7 µs | −43% |
+
+A whole run of the core bench program takes 1.3 s of CPU time instead of 1.8–1.95 s, though it has two more benches.
+
+One function timed here changed in tanmatra: `known_isotope` now checks its index. Its row was measured again with the
+check (20 more interleaved runs, 2026-12-25). Without and with it on 6.7.24, 40 alternating runs of that bench alone gave
+the same fastest batch within 0.5% and medians of 3.78 and 3.84 µs. Everything else is the compiler and the libraries.

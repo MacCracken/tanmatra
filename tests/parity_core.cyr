@@ -294,7 +294,8 @@ fn _par_in_f64s(k, buf): i64 {
 
 # ── per-function statistics ─────────────────────────────────────────────────────────
 # One slot per distinct fn name in the current module: name, class, row counts and an ulp
-# histogram over the float outputs (0, 1, 2, 3–16, >16, NaN/inf mismatch).
+# histogram over the float outputs (0, 1, 2, 3–16, >16, NaN/inf mismatch). _par_alloc sizes the
+# columns from _PAR_FN_MAX.
 var _PAR_FN_MAX = 192;
 var _par_fn_p = 0;
 var _par_fn_l = 0;
@@ -596,27 +597,27 @@ fn _par_alloc(): i64 {
     if (_par_got_v == 0) { println("parity: out of memory"); return 1; }
     _par_got_l = alloc(_PAR_MAX * 8);
     if (_par_got_l == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_p = alloc(768);
+    _par_fn_p = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_p == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_l = alloc(768);
+    _par_fn_l = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_l == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_cls = alloc(768);
+    _par_fn_cls = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_cls == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_rows = alloc(768);
+    _par_fn_rows = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_rows == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_ok = alloc(768);
+    _par_fn_ok = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_ok == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_fail = alloc(768);
+    _par_fn_fail = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_fail == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_meas = alloc(768);
+    _par_fn_meas = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_meas == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_pend = alloc(768);
+    _par_fn_pend = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_pend == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_acc = alloc(768);
+    _par_fn_acc = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_acc == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_h = alloc(4608);
+    _par_fn_h = alloc(_PAR_FN_MAX * 48);
     if (_par_fn_h == 0) { println("parity: out of memory"); return 1; }
-    _par_fn_max = alloc(768);
+    _par_fn_max = alloc(_PAR_FN_MAX * 8);
     if (_par_fn_max == 0) { println("parity: out of memory"); return 1; }
     return 0;
 }

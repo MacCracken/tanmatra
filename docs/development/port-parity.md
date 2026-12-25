@@ -6,8 +6,15 @@ sides, the class-C bounds derived from them, and the rule for setting the bounds
 functions. The bounds live in `_par_c_bound` (`tests/parity.tcyr`), and this page is their rationale. Change
 the two together.
 
-**Measured 2026-11-08** with Cyrius 6.7.18 (ganita 1.2.15) against tanmatra 1.3.0's Rust libm 0.2.16, on
-`tests/golden/libm.tsv`.
+**Measured 2026-12-24** with Cyrius 6.7.24 (ganita 1.5.1) against tanmatra 1.3.0's Rust libm 0.2.16, on
+`tests/golden/libm.tsv`. The first measurement was 2026-11-08, with Cyrius 6.7.18 (ganita 1.2.15). Two things have
+moved since. On aarch64 `f64_exp` is a different algorithm from Cyrius 6.7.21 on, so every histogram built on it
+moved there. And ganita 1.3.0 fixed `pow(−1, y)` for huge y, so no row is an accepted divergence any more.
+
+The harness sends the `sin`, `cos`, `log` and `hypot` rows to the port's own `_tm_` functions. The builtins behind them
+(`f64_sin`, `f64_cos`, `f64_ln` and `ganita_f64_hypot`) were measured on 2026-12-25, on all three targets, with those
+rows pointed at them (*Re-measuring*). Two of them matter to the port: `lamb_shift_nlj_ev` calls `f64_ln`, and
+`sagnac_correction_ns` calls `f64_sin`. All four give the histograms of the first measurement.
 
 ## Targets
 
@@ -35,11 +42,11 @@ Per Cyrius counterpart: rows, then the ulp histogram of each output against Rust
 | `sin` | `f64_sin` | C | 710 | all 0 | all 0 |
 | `cos` | `f64_cos` | C | 710 | all 0 | all 0 |
 | `tan` | `ganita_f64_tan` | C | 710 | all 0 | all 0 |
-| `exp` | `f64_exp` | C | 710 | 650 × 0, **60 × 1** | all 0 |
+| `exp` | `f64_exp` | C | 710 | 650 × 0, 60 × 1 | 655 × 0, 55 × 1 (all 0 before Cyrius 6.7.21) |
 | `log` | `f64_ln` | C | 874 | 864 × 0, 10 × 1 | 870 × 0, 4 × 1 |
-| `sinh` | `ganita_f64_sinh` | C | 510 | 495 × 0, 15 × 1 | 509 × 0, 1 × 1 |
-| `pow` | `ganita_f64_pow` | C | 1,220 | 1,206 × 0, 13 × 1, 1 accepted | same |
-| `hypot` | `ganita_f64_hypot` (measured in M0) | C | 600 | 503 × 0, 96 × 1, 1 × 2 | same |
+| `sinh` | `ganita_f64_sinh` | C | 510 | 495 × 0, 15 × 1 | 498 × 0, 12 × 1 (509 × 0, 1 × 1 before Cyrius 6.7.21) |
+| `pow` | `ganita_f64_pow` | C | 1,220 | 1,207 × 0, 13 × 1 | same |
+| `hypot` | `ganita_f64_hypot` (M0; the port doesn't call it) | C | 600 | 503 × 0, 96 × 1, 1 × 2 | same |
 | `hypot` | **`_tm_hypot`** (from M1) | **A** | 600 | **all 0** | **all 0** (x86_64 PE too) |
 | `sin` | **`_tm_sin`** (from M4): Rust libm's sin, k_sin, k_cos and rem_pio2 transcribed | **A** | 710 | **all 0** | **all 0** (x86_64 PE too) |
 | `cos` | **`_tm_cos`** (from M4) | **A** | 710 | **all 0** | **all 0** (x86_64 PE too) |
@@ -54,20 +61,22 @@ Readings:
   on all 2,130 rows. pow is fdlibm `e_pow` on both sides, and 13 rows still differ by 1 ulp, in the
   extra-precision log2 path.
 - **The targets differ only where the toolchain says they will.** On x86_64, `f64_exp` and `f64_ln` lower to
-  x87 (`f2xm1`/`fyl2x`). On aarch64 they call `_f64_*_polyfill`, which is fdlibm-derived. So on aarch64,
-  exp is bit-identical to Rust libm (which is fdlibm too), and log and sinh (built on exp) differ on fewer
-  rows. Everything implemented in software in ganita (pow, hypot, tan, cbrt) is row-for-row identical across
-  targets.
+  x87 (`f2xm1`/`fyl2x`). On aarch64 they call `_f64_*_polyfill`. Through Cyrius 6.7.20 the exp one was fdlibm's, the
+  algorithm Rust libm uses, and every aarch64 exp row was bit-identical to Rust. Since 6.7.21 it is a table-driven exp
+  that Cyrius measures at 0.09% misrounded, against 9.8% for fdlibm's, so where it leaves Rust's bits it is nearly
+  always the closer one. So on aarch64, exp, sinh and the formulas built on them now differ from Rust about as much as
+  they do on x86_64. Everything implemented in software in ganita (pow, hypot, tan, cbrt) is row-for-row
+  identical across targets.
 
 ## Documented guarantees
 
-| Function | Rust libm 0.2.16 (source comment) | Cyrius 6.7.18 / ganita 1.2.15 (source comment) |
+| Function | Rust libm 0.2.16 (source comment) | Cyrius 6.7.24 / ganita 1.5.1 (source comment) |
 |---|---|---|
 | exp, log | FreeBSD msun: "the error is always less than 1 ulp" (`exp.rs`, `log.rs`) | `lib/math.cyr`: "finite results are within 1 ulp of the correctly rounded value", on every target, and "NOT promised bit-identical across targets" |
 | sin, cos, tan | FreeBSD msun: "nearly rounded" (`tan.rs`) | `lib/math.cyr`: sin and cos within 1 ulp for every finite argument. ganita `tan`: fdlibm, "within 1 ulp everywhere it has been measured", worst found 0.940 ulp |
 | pow | FreeBSD msun `e_pow`: "nearly rounded" | ganita: fdlibm `e_pow` core, "within 1 ulp everywhere", exact for representable integer powers |
 | sinh | musl, built on expm1. No stated bound | ganita: built on expm1, which is measured at 0.87 ulp; correctly rounded where x³/6 is under half an ulp |
-| hypot | musl (double-double squares, then sqrt). No stated bound | ganita: scaled `sqrt(1 + r²)`, which "doesn't overflow". No stated bound |
+| hypot | musl (double-double squares, then sqrt). No stated bound | ganita: scaled `sqrt(1 + r²)`, "up to about 1.9 ulp off" |
 | cbrt | CORE-MATH: correctly rounded | ganita: "correctly rounded for every f64, subnormals included" |
 
 ## The class-C bounds
@@ -76,18 +85,17 @@ Readings:
 value (or "nearly rounded", for fdlibm), so two of them can differ by up to 2 ulp. That is the bound the
 guarantees support, and it is set from them, not from the sample.
 - Every observation is within it: the maximum is 1 ulp, and hypot's is 2.
-- hypot documents no bound on either side. Its measured maximum, 2 ulp, sits exactly at K, and a 3-ulp row
-  would fail as a finding.
+- Rust's hypot documents no bound. The measured maximum of ganita's against it, 2 ulp, sat exactly at K. The port's
+  own `_tm_hypot` replaced it in M1, at class A.
 - The bounds are the same on all three targets, so `_par_c_bound` doesn't depend on the target. If a future
   target needs a different K, branch on it there and add a column above.
 
-**One accepted divergence**, under [ADR 0007](../adr/0007-accept-ganita-pow-minus-one-divergence.md):
-`libm::pow(-1.0, DBL_MAX)`, where ganita gives +inf and the answer is 1. This is ganita's missing
-|x| == 1 guard, filed as `ganita/docs/development/issues/2026-11-08-pow-minus-one-huge-even-exponent.md`.
-tanmatra never takes a negative base.
+**No accepted divergence.** Through ganita 1.2.15, `libm::pow(-1.0, DBL_MAX)` gave +inf where the answer is 1, and
+[ADR 0007](../adr/0007-accept-ganita-pow-minus-one-divergence.md) accepted that one row. ganita 1.3.0 fixed it, and
+the row passes.
 
-**The bounds gate.** With exp's K set to 0 as a check, x86_64 failed exactly its 60 one-ulp rows (exit 1),
-and aarch64 passed all 710.
+**The bounds gate.** With exp's K set to 0 as a check (2026-11-08), x86_64 failed exactly its 60 one-ulp rows
+(exit 1), and aarch64, whose exp was then Rust's algorithm, passed all 710.
 
 ## Conditioning: why the four-momentum functions are class B, with an exact hypot
 
@@ -164,20 +172,21 @@ three targets, including the 638 ill-conditioned `invariant_mass` rows.
 ## Class D: Bateman (M2)
 
 `bateman_chain` is a scaling-and-squaring matrix exponential: exp and sinh on the diagonals, then up to about 70
-squarings for the U-238 series at 4.463e9 y. Over its 28 golden rows (183 populations), on 2026-11-08:
+squarings for the U-238 series at 4.463e9 y. Over its 28 golden rows (183 populations), on 2026-12-24:
 
 | Target | ulp histogram | max |
 |---|---|---|
 | x86_64 ELF and PE | 125 × 0, 29 × 1, 18 × 2, 11 × 3–16 | 9 ulp (about 2e-15 relative) |
-| aarch64 | all 0 | 0 |
+| aarch64 | 127 × 0, 29 × 1, 18 × 2, 9 × 3–16 (all 0 before Cyrius 6.7.21) | 9 ulp |
 
-The difference is `f64_exp`: x87 on x86_64, and the fdlibm polyfill on aarch64, which is the same algorithm Rust
-libm uses. Class D's relative 1e-12 holds with about three decades to spare. `_tm_ldexp`, the squaring scale, is
-Rust libm's scalbn transcribed, and is bit-identical (306/306 `libm::ldexp` rows, class A, on every target).
+The difference is `f64_exp`, which is Rust's algorithm on neither target now. While aarch64's was (through Cyrius
+6.7.20), every population matched there. Class D's relative 1e-12 holds with about three decades to spare.
+`_tm_ldexp`, the squaring scale, is Rust libm's scalbn transcribed, and is bit-identical (306/306 `libm::ldexp` rows,
+class A, on every target).
 
 ## Atomic (M3)
 
-Over the 43,309 `atomic.tsv` rows on 2026-11-08, every class A and B row is 0 ulp on all three targets: the
+Over the 43,309 `atomic.tsv` rows on 2026-12-24, every class A and B row is 0 ulp on all three targets: the
 configurations and formats, the Rydberg and reduced-mass lines, fine structure, the series, Zeeman and Stark,
 vacuum polarization, Dirac, hyperfine, the g-factors and Breit. The class-C and class-D functions:
 
@@ -185,15 +194,16 @@ vacuum polarization, Dirac, hyperfine, the g-factors and Breit. The class-C and 
 |---|---|---|---|---|
 | `lamb_shift_nlj_ev` | C (10) | 2,596 | 1,906 × 0, 12 × 1, 2 × 2 | 1,918 × 0, 2 × 1 |
 | `lamb_shift_ev` | C (10) | 2,520 | 2,506 × 0, 12 × 1, 2 × 2 | 2,518 × 0, 2 × 1 |
-| `radial_wavefunction` | C (6) | 9,249 | 8,298 × 0, 768 × 1, 129 × 2 | all 0 |
-| `radial_probability_density` | C (18) | 9,249 | 8,319 × 0, 189 × 1, 356 × 2, 331 × 3–7 | all 0 |
+| `radial_wavefunction` | C (6) | 9,249 | 8,298 × 0, 768 × 1, 129 × 2 | 8,424 × 0, 683 × 1, 88 × 2 (all 0 before Cyrius 6.7.21) |
+| `radial_probability_density` | C (18) | 9,249 | 8,319 × 0, 189 × 1, 356 × 2, 331 × 3–7 | 8,445 × 0, 172 × 1, 301 × 2, 277 × 3–7 (all 0 before Cyrius 6.7.21) |
 | `einstein_a_coefficient` | D | 1,443 | all 0 | all 0 |
 | `einstein_b_coefficient` | D | 1,443 | all 0 | all 0 |
 
 (The histograms count float outputs; Err rows have none.)
 
-- **The targets differ only through exp and ln**, as for the primitives: aarch64's fdlibm exp makes the radial
-  functions bit-identical there, and its ln polyfill leaves 2 one-ulp Lamb rows against 14 on x86 (x87).
+- **The targets differ only through exp and ln**, as for the primitives. The radial functions leave Rust's bits only
+  through exp, and the bounds K are the ones set from S before the first comparison: aarch64's new exp uses at most 2
+  of 6 and 7 of 18 ulp, as x86_64 does. aarch64's ln polyfill leaves 2 one-ulp Lamb rows against 14 on x86 (x87).
 - **The radial dipole integral is bit-identical on this grid.** Einstein A and B are class D: a double sum of pow
   terms whose alternating signs cancel. Every row here matches exactly, out to n_u = 60, with `ganita_f64_pow` for the
   (2/n)^i factors. The M6 optics rows found the exception: of the 4,215 transitions `spectral_series_lines` uses
@@ -243,28 +253,29 @@ takes 48 ns against `f64_sin`'s 37 ns, and `_tm_log` 54 ns against x87's 38 ns.
 **Results.** With the exact primitives, every reaction and scattering function except one is class B, and all 18,669
 rows are **0 ulp on all three targets**. `rutherford_total_above_angle` keeps ganita's tan, with S = 4 and K = 10 (below),
 and is also 0 ulp. The `libm::sin`, `cos` and `log` rows move to the new primitives at class A, a tightening, and are
-exact on every target (table above). The M0 rows for `f64_sin`, `f64_cos` and `f64_ln` keep their record of what the
-builtins do.
+exact on every target (table above). The table keeps the rows for `f64_sin`, `f64_cos` and `f64_ln`: the Sagnac
+correction still uses the first and the Lamb shift the last, each within its class-C bound.
 
 ## Optics (M6)
 
 The 1,039 `optics.tsv` rows come from the Rust oracle linked with the Rust prakash 1.2.0; the port runs against the
-Cyrius prakash 2.15.2, replayed by tests/optics_parity.tcyr. All pass on all three targets, on the first comparison
-(made against 2.15.1 in 2.0.0). 2.0.1 moved to 2.15.2, whose 21 functions that `src/optics.cyr` reaches are
-byte-identical to 2.15.1's, so the table holds:
+Cyrius prakash 2.16.0, replayed by tests/optics_parity.tcyr. All pass on all three targets, as they did on the first
+comparison (2.0.0, against prakash 2.15.1). On 2026-12-24:
 
 | Function | Class (K) | Rows | x86_64 ELF and PE | aarch64 |
 |---|---|---|---|---|
 | `hydrogen_balmer_series` | B | 1 (12 values) | all 0 | all 0 |
 | `spectral_series_lines` | D | 168 | 2,247 × 0, 3 × 55–95 | the same |
-| `lines_to_spd` | C (38) | 32 (4,391 values) | 4,268 × 0, 113 × 1, 10 × 2 | **all 0** |
-| `line_to_rgb` | B | 838 | all 0 | all 0 |
+| `lines_to_spd` | C (38) | 32 (4,391 values) | 4,268 × 0, 113 × 1, 10 × 2 | 4,262 × 0, 117 × 1, 12 × 2 (all 0 before Cyrius 6.7.21) |
+| `line_to_rgb` | B | 838 (2,490 values) | 2,344 × 0, 140 × 1, 6 × 2 (all 0 before prakash 2.16.0) | the same |
 
-- **prakash agrees with its Rust self.** `line_to_rgb` is prakash's piecewise CIE fit, so 838 bit-identical rows
-  across the 1.2.0 → 2.15.2 port boundary, every branch edge included, say the two prakash lines compute it the same
-  way.
-- **The SPDs differ only through exp**: x87 `f64_exp` on x86_64, fdlibm on aarch64 as in Rust. A sum of positive
-  Gaussians is well-conditioned, so 2 ulp is the most it moves.
+- **`line_to_rgb` is prakash's piecewise CIE fit, and prakash 2.16.0 rounds each channel once**, where Rust 1.2.0's
+  formula (and prakash's through 2.15.3) rounds at every step. Class B expects 0 ulp because a difference usually
+  means another operation order, and here it does, on purpose. Against the piecewise formula evaluated in exact
+  rational arithmetic and rounded once, Rust's 2,490 golden channels are 0 ulp off in 2,344, 1 in 140 and 2 in 6: the
+  same histogram. The golden values stay Rust's, and the class-B bound of 2 ulp holds the difference.
+- **The SPDs differ only through exp**, on both targets now. A sum of positive Gaussians is well-conditioned, so 2 ulp
+  is the most it moves.
 - **The three D outliers are Einstein A at 49p → 1s** (above, M3), through the series' A-value intensities.
 
 ## Chrono bridge (2.0.1)
@@ -312,6 +323,34 @@ on the first comparison:
 - `validate.py` recomputes every clock row in Python from the Rust 1.2.1 text and finds the same bits. A planted
   wrong row (a 1-ulp `simulation_time`, a Simulated for a Paused, a RealTime rate of 0) fails it.
 
+## Science bridges (2.2.0)
+
+The bijli, kimiya, prakash, hisab-mimamsa and falak bridges, the rest of Rust's `bridge.rs`, add 2,672 `bridge.tsv`
+rows. All are **0 ulp on all three targets**, on the first comparison:
+
+| Function | Class | Rows | x86_64 ELF and PE | aarch64 |
+|---|---|---|---|---|
+| `energy_to_wavelength_nm` | B | 149 | all 0 | all 0 |
+| `nuclear_charge_field` | B | 308 | all 0 | all 0 |
+| `atomic_number_to_valence` | A | 256 | all equal | all equal |
+| `neutron_count` | A | 136 | all equal | all equal |
+| `mass_to_binding_deficit_mev` | B | 262 | all 0 | all 0 |
+| `half_life_to_decay_constant` | B | 263 | all 0 | all 0 |
+| `transitions_to_wavelengths` | B | 30 (343 values) | all 0 | all 0 |
+| `nuclear_spin_to_hyperfine_scale` | B | 67 | all 0 | all 0 |
+| `gravitational_time_dilation` | B | 124 | all 0 | all 0 |
+| `gravitational_time_offset_s` | B | 868 | all 0 | all 0 |
+| `tai_seconds_to_jd_tt`, `tai_seconds_to_mjd_tt` | B | 48 each | all 0 | all 0 |
+| `jd_tt_to_tai_seconds` | B | 113 | all 0 | all 0 |
+
+- Each class-B function is a few IEEE operations in Rust's order, so 0 ulp was the expectation. The grids cross the
+  float specials with inputs that overflow and underflow.
+- `validate.py` recomputes every row in Python and finds the same bits. It counts the valence electrons another way,
+  from the subshells the preceding noble gas doesn't have.
+- `tests/bridge.tcyr` checks them against published values too: hc/e from the SI's exact constants, CODATA 2022's
+  atomic unit of electric field, AME2020's binding energies of ⁴He and ⁵⁶Fe, the periodic table's groups, the GPS
+  factory clock offset of IS-GPS-200, and J2000.0 in TAI seconds.
+
 ## Rule for the class-C bounds of tanmatra's own functions
 
 Class C stays for formulas built on exp, ln, pow, sin, cos, tan or sinh, such as the shell term, Dirac, the
@@ -357,6 +396,13 @@ cyrius test --win tests/parity.tcyr           # x86_64 PE, needs wine
 cyrius test --aarch64 tests/parity.tcyr       # aarch64, needs qemu-aarch64
 ```
 
-Each run prints the per-function histograms that this page tabulates. Re-measure on every Cyrius pin bump.
-The 6.7.x migration notes have changed math lowering before, and a changed histogram means a changed table
-here: revisit the bounds deliberately, never by default.
+Each run prints the per-function histograms that this page tabulates, except those of the four builtins that no `libm`
+row goes to. For them, point the `libm::sin`, `cos`, `log` and `hypot` rows of `_par_libm` (`tests/parity.tcyr`) at
+`f64_sin`, `f64_cos`, `f64_ln` and `ganita_f64_hypot` in a scratch copy and run it there. Those rows are class A, so
+the copy also lists each row that isn't exact as failed.
+
+A complete run ends with a `parity summary` line; check for it on `--win`. When the wineserver is killed during a run,
+wine cuts the output short and still exits with 0, so `cyrius test` reports a pass.
+
+Re-measure on every Cyrius pin bump, the builtins included. The 6.7.x migration notes have changed math lowering
+before, and a changed histogram means a changed table here: revisit the bounds deliberately, never by default.

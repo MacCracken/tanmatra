@@ -17,7 +17,7 @@
 | Cyrius toolchain | **6.7.18** (installed; `cyrius port` pins it) | `~/.cyrius/current` |
 | ganita | **1.2.15**, bundled in the 6.7.18 stdlib. There is no separate pin | `~/.cyrius/versions/6.7.18/lib/ganita.cyr:2` |
 | prakash | **2.15.2**, Cyrius, pinned to 6.7.18. `spd_new` and `wavelength_to_rgb` keep their 2.4.0 signatures | `/home/macro/Repos/prakash` |
-| Deferred consumers | kimiya is porting to Cyrius: its last Rust release, 1.2.0, is frozen as its oracle, and the port ships as kimiya 2.0.0 (M3 of M7 done 2026-11-09). soorat 1.0.0 is still Rust and untouched since spring. bhava is porting to Cyrius (its Rust 2.1.0 frozen as its oracle; M0 under way 2026-12-08): it pins tanmatra 2.0.2 under the feature `atomic_time` and moves to 2.1.0, which ships the clock types its bridge needs. bijli, jyotish, falak, hisab-mimamsa, kiran and joshua have no local repo | respective repos (`kimiya/docs/development/state.md`) |
+| Consumers of the deferred bridges and the soorat integration (2026-12-24) | In Cyrius now: kimiya 2.0.3, bijli 2.0.1, hisab-mimamsa 2.0.1, falak 2.1.1, jyotish 2.1.0 and soorat 2.0.1. bhava 3.1.3 is too, and uses tanmatra 2.1.0 for its `atomic_time` bridge. kiran is still Rust, and joshua has no local repo | respective repos |
 | Target | tanmatra **2.0.0**, Cyrius | this document |
 
 ## 0. What changed since the 6.6.5 draft
@@ -120,16 +120,11 @@ shows the feature wiring.
 
 | Rust surface | Why deferred | Unblocked when |
 |---|---|---|
-| `bridge.rs`: bijli bridges (`energy_to_wavelength_nm`, `nuclear_charge_field`) | bijli is not in Cyrius (no repo yet) | bijli ports |
-| `bridge.rs`: kimiya bridges (`atomic_number_to_valence`, `neutron_count`, `mass_to_binding_deficit_mev`, `half_life_to_decay_constant`) | kimiya's Cyrius port is under way (M3 of M7, 2026-11-09); its last release is Rust 1.2.0 | kimiya 2.0.0 ships |
-| `bridge.rs`: prakash-labelled helpers (`transitions_to_wavelengths`, `nuclear_spin_to_hyperfine_scale`) | kept with the bridge module for one coherent later port | bridge phase |
-| `bridge.rs`: hisab-mimamsa and falak bridges | consumers not in Cyrius | each consumer ports |
-| `integration/soorat.rs` (feature `soorat-compat`) | soorat is Rust (1.0.0) | soorat ports |
+| `integration/soorat.rs` (feature `soorat-compat`) | soorat was Rust (1.0.0) until its 2.0.0 | ✅ soorat is in Cyrius (2.0.1). Not ported yet: the form of its owning structs needs an ADR ([roadmap](roadmap.md)) |
 
-Every deferred function is a thin wrapper over in-scope physics; for example,
-`mass_to_binding_deficit_mev` wraps constants. Porting the physics first makes each later
-bridge a small file that can be parity-tested. Until then, `rust-old/` keeps the Rust bridge
-code and its tests as the reference.
+The bridges were deferred too, and all of them are ported now (below). Every one is a thin wrapper over in-scope
+physics; for example, `mass_to_binding_deficit_mev` wraps constants. Porting the physics first made each a small file
+that could be parity-tested.
 
 Ported since 2.0.0:
 - **The chrono bridge** (`utc_date_to_tai_offset`, `utc_to_tai_seconds`, `tai_to_utc_seconds`), in 2.0.1, as
@@ -138,6 +133,8 @@ Ported since 2.0.0:
 - **The kiran/joshua and bhava bridges, `SimulationClock` and `TimeContext`**, in 2.1.0, as `src/clock.cyr`: bhava's
   Cyrius port needs them for its `atomic_time` bridge. Rust's enum with fields becomes a struct with a kind enum, and
   they are not exchange types ([ADR 0008](../adr/0008-simulation-clock-and-time-context.md)).
+- **The bijli, kimiya, prakash, hisab-mimamsa and falak bridges**, in 2.2.0, in `src/bridge.cyr`: all five libraries
+  are in Cyrius now. The 13 functions take plain values, as in Rust, so tanmatra depends on none of them.
 - **The jyotish bridge `tai_to_tt`** needs no port. It only calls `timekeeping::tai_to_tt`, which Cyrius's one flat
   namespace already has, so surface parity finds it.
 
@@ -403,7 +400,8 @@ gets something wrong, repair the output here and file the defect upstream (step 
      A gating check with exp's K = 0 failed exactly x86_64's 60 rows.
    - **One accepted divergence:** `pow(-1, DBL_MAX)`, ganita's |x| == 1 defect. It is filed
      upstream and accepted by
-     [ADR 0007](../adr/0007-accept-ganita-pow-minus-one-divergence.md).
+     [ADR 0007](../adr/0007-accept-ganita-pow-minus-one-divergence.md). (ganita 1.3.0 fixed it, and 2.2.0 dropped the
+     acceptance.)
    - **Conditioning finding.** `invariant_mass` is ill-conditioned in |p| when p ≫ m: a 1-ulp
      change in hypot moves it by more than 16 ulp on 103 of 515 rows. So **the port
      reproduces Rust libm's hypot as `_tm_hypot`**, and the four-momentum functions become
@@ -453,7 +451,7 @@ Each milestone ends with the same gates:
 | **M4 Reactions & scattering** | reaction_data, reaction, scattering | ENDF/B-VIII.0 thermal cross sections, resonance integrals and yields (generated). `NuclearReaction` layout with an optional projectile, neutron counts and a lepton vec. Presets. Rutherford (`ganita_f64_tan`), Mott (p·β), Born, the form factor (series branch), Klein–Nishina (series branch), Maximon pair production (both branches). The 7-argument `breit_wigner_cross_section` and `born_screened_coulomb_with_masses` keep their Rust signatures | all presets; energies on both sides of each branch point (KN γ = 1e-2, form factor qR = 0.5, pair k = 4); θ ∈ {1e-3, 0.1, π/2, π} |
 | **M5 Timekeeping** | timekeeping | CIPM 2025 standards. Leap-second table, plus the 1961–1971 USNO segments and MJD → calendar. `AtomicInstant` as a value struct in integer nanoseconds; `+|` at Rust's three `saturating_add` sites; local round-half-away (§5); `nanoseconds_since` returns a `(seconds, nanos)` tuple. Geoid-referenced satellite correction. Sagnac (loop and one-way). TCG/TT and TCB/TDB conversions | leap lookups 1961–2030; `AtomicInstant` add/diff at epoch 0, at 2.1e9 s and at the ±9.2e18 s edges, plus **exact .5 ns ties** in `from_tai_seconds` and `add_seconds`; J2000 and T0 conversions |
 | **M6 Optics profile** | optics (prakash 2.15.2) | `[features] optics` + optional `[deps.prakash]` + `[lib.optics]`. `lines_to_spd` → `spd_new`; the Storey & Hummer Balmer series; A-value series intensities; `line_to_rgb` → `wavelength_to_rgb` | Balmer SPD at 0.1 and 1 nm FWHM; invalid-range guards |
-| **M7 Release 2.0.0** | all | JSON for the exchange types (`Nucleus`, `Isotope`, `FourMomentum`, `AtomicInstant`, `NuclearReaction`) if a consumer needs them. Use `#derive(Serialize)` only once cyrius issue `2026-11-07-derive-serialize-key-scan-reads-past-nul` is fixed; until then, write it by hand on bayan. Rust-test ledger (mela pattern): each of the 476 + 20 + 2 Rust tests is ported, folded into golden rows, or marked not applicable / deferred-bridge. Full surface-parity diff. `cyrius distlib --all`. `docs/benchmarks-rust-v-cyrius.md`. `cyrius audit`. VERSION 2.0.0 | full golden corpus green on every CI target |
+| **M7 Release 2.0.0** | all | JSON for the exchange types (`Nucleus`, `Isotope`, `FourMomentum`, `AtomicInstant`, `NuclearReaction`) if a consumer needs them. `#derive(Serialize)` is usable since Cyrius 6.7.19 (issue `2026-11-07-derive-serialize-key-scan-reads-past-nul`, fixed there). Rust-test ledger (mela pattern): each of the 476 + 20 + 2 Rust tests is ported, folded into golden rows, or marked not applicable / deferred-bridge. Full surface-parity diff. `cyrius distlib --all`. `docs/benchmarks-rust-v-cyrius.md`. `cyrius audit`. VERSION 2.0.0 | full golden corpus green on every CI target |
 
 Suggested order: M1 → M2 → M5 → M3 → M4 → M6 → M7. Timekeeping is self-contained and
 exercises the integer-time paths early. Atomic is the largest module.
@@ -539,6 +537,8 @@ compare. To work on the bits, take them through a helper with an untyped paramet
   `*_data.cyr` tables.
   - Rust can't hold an out-of-range enum value, but a Cyrius caller can. It gets NaN from an f64
     property, −1 from an integer one and 0 from a predicate, and never an abort.
+  - An index past the end of a list panics in Rust. Here the accessor checks it (all of them since 2.2.0) and answers
+    with zero fields, an empty string for a name, 0 for a nucleus and −1 for an enum value.
 - **A Rust struct** becomes `struct Tm<Name>` with an `impl Tm<Name>` block, so the methods keep
   their names.
 - **Globals and enum members** carry `TM_`, and private helpers `_tm_`.
@@ -551,7 +551,7 @@ compare. To work on the bits, take them through a helper with an untyped paramet
 
 | Rust | Cyrius |
 |---|---|
-| `Nucleus { z: u32, a: u32 }` (Copy, validated) | **A packed `u64` word `z \| (a << 32)`**: the struct's own bytes, with `nucleus_z(n)` / `nucleus_a(n)` / `nucleus_n(n)` accessors. `nucleus_new` validates and returns a value-form `Result`. **Decided by M1's probe (2026-11-08):** `Ok(n)` of an 8-byte struct carries its bytes, but binding the payload back to a struct (`var n: S = f()?`) reads it as an address and segfaults, silently. That is filed as `cyrius/docs/development/issues/2026-11-08-small-struct-result-payload-read-as-address.md`. A plain word rides `Result` and `?` safely |
+| `Nucleus { z: u32, a: u32 }` (Copy, validated) | **A packed `u64` word `z \| (a << 32)`**: the struct's own bytes, with `nucleus_z(n)` / `nucleus_a(n)` / `nucleus_n(n)` accessors. `nucleus_new` validates and returns a value-form `Result`. **Decided by M1's probe (2026-11-08):** `Ok(n)` of an 8-byte struct carried its bytes, but binding the payload back to a struct (`var n: S = f()?`) read it as an address and segfaulted, silently. That was `cyrius/docs/development/issues/archived/2026-11-08-small-struct-result-payload-read-as-address.md`, and Cyrius refuses a struct value as a `Result` payload since 6.7.21. A plain word rides `Result` and `?` safely |
 | `FourMomentum` (4 × f64, Copy, `impl Add`) | **`struct TmFourMomentum`** with typed f64 fields and an `impl TmFourMomentum` block (M1). Constructors are `TmFourMomentum_new` / `_at_rest` / `_from_mass_and_momentum`, methods are called `p.invariant_mass()`, and `fn add(self, rhs)` is the `+` operator. Build it in a local and return the local, because `return S{…}` is refused |
 | `AtomicInstant { seconds: i64, nanos: u32 }` | **`struct TmAtomicInstant { seconds: i64; nanos: i64; }`**, 16 bytes by value, with an `impl` (M5): `TmAtomicInstant_new` (nanos taken mod 2^32 as Rust's u32, then carried), `_from_tai_seconds`, and methods `tai_seconds`, `to_tt_seconds`, `to_gps_seconds`, `duration_since`, `nanoseconds_since`, `add_nanoseconds`, `add_seconds`. All arithmetic is integer, `+|` saturates the seconds, and the nanosecond carry is Euclidean |
 | `#[non_exhaustive] enum` (DecayMode, OrbitalType, TimeScale, FrequencyStandard, …) | `enum` with explicit, append-only numeric values. Property functions use `match` with an `_ =>` arm, because `match` warns on a non-exhaustive enum. Case values may be any const expression |
@@ -611,9 +611,8 @@ compare. To work on the bits, take them through a helper with an untyped paramet
   - Keep the shapes simple: no struct-valued calls at top level, and pass a `*T` when the
     callee mutates.
   - Re-probe struct values at every pin bump.
-- **SIMD.** Don't use the `f64v_*` builtins until cyrius issue
-  `2026-11-06-f64v-builtins-no-scalar-tail` is fixed: they overrun `dst` when `n` isn't a
-  multiple of the lane count.
+- **SIMD.** tanmatra uses no `f64v_*` builtin. Through Cyrius 6.7.18 they overran `dst` when `n` wasn't a multiple of
+  the lane count (cyrius issue `2026-11-06-f64v-builtins-no-scalar-tail`, fixed in 6.7.19).
 
 ---
 
@@ -622,13 +621,13 @@ compare. To work on the bits, take them through a helper with an untyped paramet
 1. **Bridges** (`src/bridge.cyr`), ported per consumer as each lands in Cyrius:
    - chrono first, against stdlib `lib/chrono.cyr`: ✅ done in 2.0.1;
    - bhava and kiran/joshua (`TimeContext`, `SimulationClock`): ✅ done in 2.1.0, as `src/clock.cyr` (ADR 0008);
-   - kimiya and bijli;
-   - hisab-mimamsa and falak (jyotish's one bridge, `tai_to_tt`, is timekeeping's).
+   - kimiya, bijli, prakash, hisab-mimamsa and falak: ✅ done in 2.2.0 (jyotish's one bridge, `tai_to_tt`, is
+     timekeeping's).
 
-   Parity comes from the Rust bridge tests in `rust-old/`.
-2. **soorat integration** (`src/soorat.cyr`), once soorat ports.
+   Parity comes from the Rust bridge tests in `rust-old/` and the golden grid.
+2. **soorat integration** (`src/soorat.cyr`). soorat is in Cyrius since its 2.0.0, so nothing outside tanmatra blocks it.
 3. **Removing `rust-old/`.** This happens only after three things:
-   - every deferred bridge and integration is ported or explicitly dropped;
+   - the soorat integration is ported or explicitly dropped (every bridge is ported);
    - the golden corpus and the generators are archived;
    - the M7 Rust-test ledger is closed.
 
@@ -642,6 +641,9 @@ compare. To work on the bits, take them through a helper with an untyped paramet
 
 ## 7. Tracking
 
+Each row records its milestone as it shipped. The current ulp measurements are in [port-parity.md](port-parity.md): the
+Cyrius 6.7.24 and prakash 2.16.0 pins of 2.2.0 moved a few of them.
+
 | Milestone | Status | Golden rows | Reference tests | Benches | Notes |
 |---|---|---|---|---|---|
 | M0 Initialize | ✅ done 2026-11-08 | 18,453; 10,617 ok, 0 failed, 1 accepted (ADR 0007), the rest pending until ported | — | — | Steps 0–8 done; the generators grow per milestone by design. Parity is green on x86_64 ELF, x86_64 PE and aarch64, with libm class C bounded at 2 ulp ([port-parity.md](port-parity.md)). Filed upstream: the `cyrius port` scaffold issue and the ganita pow issue. Next: M1, which starts by adding `_tm_hypot` and the dispatchers |
@@ -650,10 +652,10 @@ compare. To work on the bits, take them through a helper with an untyped paramet
 | M5 Timekeeping | ✅ done 2026-11-08 | timekeeping 20,703: **all 0 ulp** on all three targets (leap lookups 1955–2035, 14,695 TAI − UTC rows, `AtomicInstant` at the ±9.2e18 s and MIN/MAX edges with the 128-bit `nanoseconds_since`, exact .5 ns ties); `sagnac_correction_ns` (C, K = 6) 0 ulp; `libm::round` 659/659 bit-identical. **The corpus has 0 pending rows** | timekeeping.tcyr: 69 Rust tests (193 assertions); 5 not carried over (4 serde, 1 deprecated) | 1 (`atomic_instant_add_seconds_1000` 2.6×) | `timekeeping_data.cyr` generated: the leap table derived from the API and proven, the USNO segments extracted and proven; `timekeeping.cyr`; `_tm_round_half_away`, `_tm_f64_to_i64_sat`; surface parity 43/43 |
 | M3 Atomic | ✅ done 2026-11-08 | atomic 43,309: **every class A/B row 0 ulp** on all three targets, and Einstein A/B (D) **0 ulp** too. Lamb shift (C, K = 10) ≤ 2 ulp on x86_64, ≤ 1 on aarch64; R_nl (C, K = 6) ≤ 2 and R²r² (C, K = 18) ≤ 7 on x86_64, **0 on aarch64**. Dirac is class B (sqrt only), not C | atomic.tcyr: 110 Rust tests (597 assertions); the 4 serde ones are not carried over | 7 (1.9–3.3× Rust for the computed bodies, 6–43× for the call-bound ones; see the benchmarks doc) | `atomic_data.cyr` generated: IE and EA through the API with each entry's citation; the filling order and Bethe logarithms extracted, the 20 NIST exceptions derived from `electron_configuration`, all proven. `atomic_config.cyr`, `atomic_hydrogenic.cyr`, `atomic_qed.cyr`; surface parity 41/41; `validate.py` re-derives the configurations and the class-B lines independently |
 | M4 Reactions & scattering | ✅ done 2026-11-08 | reaction 7,965 + scattering 10,704: **all 0 ulp on all three targets.** The port-parity rule (12 of 16 transcendental functions past K = 64) made sin, cos and log bit-exact: `_tm_sin`, `_tm_cos`, `_tm_log`, Rust libm transcribed, verified on a 680,010-input sweep. So every function is class B except `rutherford_total_above_angle` (ganita tan, C, K = 10) | reaction.tcyr: 39 Rust tests (133 assertions; 4 serde not carried over); scattering.tcyr: all 53 (770 assertions) | 2 (`rutherford_1000` 9.5×, `pair_production_1000` 6.1× Rust; a sin or log call is most of each) | `reaction_data.cyr` generated, with the resonance integrals and ζ(3) extracted and proven; `reaction.cyr` (`TmNuclearReaction`, presets, pathways, moderation, yields); `scattering.cyr`; libm sin/cos/log rows now class A; surface parity 26/26 + 18/18 |
-| M6 Optics profile | ✅ done 2026-11-08 | optics 1,039, replayed against the Cyrius prakash 2.15.2 by `tests/optics_parity.tcyr`: `line_to_rgb` and the Balmer series 0 ulp; `lines_to_spd` (C, K = 38) ≤ 2 ulp on x86_64, **0 on aarch64**; `spectral_series_lines` (D) 3 values at 55–95 ulp (49p → 1s Einstein A, ~2e-14 relative), the rest 0. All three targets | optics.tcyr: 4 Rust tests (8 assertions); 1 serde not carried over | 2 (`balmer_spd_401` 5.5×, `spectral_series_lyman_10` 1.9× Rust, Instant) | `[deps.prakash]` optional (tag 2.15.2), `[features] optics`, `[lib.optics]` → `dist/tanmatra-optics.cyr`; the core bundle is unchanged and prakash-free. The parity harness is split (`parity_core.cyr`), so the core suite never needs prakash. At 2.0.0 the pin was prakash 2.15.1, whose bundle added 3 compile warnings to the optics test files; they were accepted and filed upstream. prakash 2.15.2 fixed them (`prakash/docs/development/issues/archived/2026-11-08-bundle-consumer-compile-warnings.md`), and tanmatra pins it, so the optics files are warning-free |
+| M6 Optics profile | ✅ done 2026-11-08 | optics 1,039, replayed against the Cyrius prakash 2.15.2 by `tests/optics_parity.tcyr`: `line_to_rgb` and the Balmer series 0 ulp; `lines_to_spd` (C, K = 38) ≤ 2 ulp on x86_64, **0 on aarch64**; `spectral_series_lines` (D) 3 values at 55–95 ulp (49p → 1s Einstein A, ~2e-14 relative), the rest 0. All three targets | optics.tcyr: 4 Rust tests (8 assertions); 1 serde not carried over | 2 (`balmer_spd_401` 5.5×, `spectral_series_lyman_10` 1.9× Rust, Instant) | `[deps.prakash]` optional (tag 2.15.2), `[features] optics`, `[lib.optics]` → `dist/tanmatra-optics.cyr`; the core bundle is unchanged and prakash-free. The parity harness is split (`parity_core.cyr`), so the core suite never needs prakash. At 2.0.0 the pin was prakash 2.15.1, whose bundle added 3 compile warnings to the optics test files; they were accepted and filed upstream. prakash 2.15.2 fixed them (`prakash/docs/development/issues/archived/2026-11-08-bundle-consumer-compile-warnings.md`), and tanmatra has pinned a fixed release since 2.0.1, so the optics files are warning-free |
 | M7 Release 2.0.0 | ✅ done 2026-11-08 | the full corpus, 184,995 rows, green on x86_64 ELF, x86_64 PE and aarch64 | the Rust-test ledger: all 498 Rust tests accounted for (420 ported, 1 partial, 25 n/a, 52 deferred), gated by `scripts/rust_test_ledger.py --check`; `tests/integration.tcyr` ports the integration and doc tests | every bench recorded (`docs/benchmarks-rust-v-cyrius.md`) | surface parity is the full diff (254/254, and every `rust-old/src` file classified); JSON for the exchange types deferred (no Cyrius consumer yet; the derive issue is open); VERSION 2.0.0. The tag and the release are the maintainer's |
 | Chrono bridge (2.0.1) | ✅ done 2026-11-09 | bridge 6,588: **all 0 ulp** on x86_64 ELF, x86_64 PE and aarch64 (`utc_date_to_tai_offset` A, 1,170 rows; `tai_to_utc_seconds` and `utc_to_tai_seconds` B, 2,709 each) | bridge.tcyr: the 4 chrono Rust tests, plus 3 Cyrius-only tests driving the bridge from `lib/chrono.cyr` for every month 1972–2035 (3,854 assertions) | 1 (`bridge/utc_to_tai_seconds_1000` 12× Rust, Instant) | `src/bridge.cyr` in `[lib]` and `[lib.optics]`; `chrono` in `[test] stdlib`; surface parity 4/4 for the bridge, its 27 other items deferred by consumer; `validate.py` recomputes the conversions. `lib/chrono.cyr` gets dates before 1970 wrong, so the recipe holds from 1970 on (filed: `cyrius/docs/development/issues/2026-11-09-chrono-dates-before-1970-silently-wrong.md`) |
 | Z > 1 validation (2.0.2) | ✅ done 2026-11-09 | none new: a check against NIST, not Rust | hydrogenic_nist.tcyr (61,948 assertions): `spectral_line_vacuum_nm` and the named series against 10,026 NIST level pairs per ion (worst 0.5004 / 0.5005 of B₁), `spectral_line_fine_nm` against 55 splittings per ion (0.498 / 0.547 of B₂), `reduced_mass_factor(2, 4)` against CODATA (0.501 of B₃), on all three targets | none new (no function changed) | ⁴He⁺ and ⁷Li²⁺ against NIST ASD v5.12; bounds set before the first comparison by the rule in [`reference-validation.md`](reference-validation.md). No defect found. The snapshot is in `tests/reference/nist_asd/`, and `scripts/reference/nist_levels.py` generates `tests/nist_levels_data.cyr` from it (`--check` in CI) |
 | Clock bridge (2.1.0) | ✅ done 2026-12-08 | bridge +23,719 (30,307 in all): **all 0 ulp** on x86_64 ELF, x86_64 PE and aarch64 (`SimulationClock::new`, `multiplier`, `is_paused` and the five `TimeContext` accessors A; `simulation_time`, `set_multiplier`, `pause`, `resume` and `from_simulation_clock` B) | clock.tcyr: the 8 non-serde Rust tests, plus 6 Cyrius-only (54 assertions); the 3 serde tests n/a (ADR 0008) | 2 (`bridge/simulation_clock_1000` 6.5×, `bridge/time_context_from_clock_1000` 17× Rust, Instant) | `src/clock.cyr` (table-free, needs only numerics) in `[lib]` and `[lib.optics]`; `TmSimulationClock`, `TmTimeContext` with `TmTimeContextKind`; surface parity 18/18 for the bridge, 13 deferred; the oracle reads the clock's private fields through `Debug` and proves them; `validate.py` recomputes every row. Same release: `activity_bq` calls a private `_tm_decay_constant`, immune to kimiya's `decay_constant` |
-| Bridges (deferred) | ⏸ | | | | wait on bijli, kimiya, falak and hisab-mimamsa |
-| soorat integration (deferred) | ⏸ | | | | waits on soorat |
+| Science bridges (2.2.0) | ✅ done 2026-12-24 | bridge +2,672 (32,979 in all): **all 0 ulp** on x86_64 ELF, x86_64 PE and aarch64 (`atomic_number_to_valence` and `neutron_count` A, the other 11 functions B) | bridge.tcyr: the 23 bijli, kimiya, prakash, hisab-mimamsa and falak Rust tests, plus Cyrius-only tests against published values, and the chrono recipe for every month 1958–2035 (7,571 assertions) | 2 (`bridge/valence_118` and `bridge/transitions_to_wavelengths_1000`, see the benchmarks doc) | the rest of Rust's `bridge.rs`, in `src/bridge.cyr`; surface parity 31/31 for the bridge, nothing deferred in a ported file; `validate.py` recomputes every row. Same release: Cyrius 6.7.24, prakash 2.16.0 |
+| soorat integration (deferred) | ⏸ | | | | soorat is in Cyrius; the port's form needs an ADR ([roadmap](roadmap.md)) |
